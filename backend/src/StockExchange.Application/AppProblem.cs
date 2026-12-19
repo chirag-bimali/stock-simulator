@@ -1,0 +1,40 @@
+namespace StockExchange.Application;
+
+/// <summary>A mistake the user can fix, for example wrong password or not enough cash.</summary>
+public class AppProblem : Exception
+{
+    public int StatusCode { get; }
+
+    public AppProblem(string message, int statusCode = 400) : base(message)
+    {
+        StatusCode = statusCode;
+    }
+}
+
+/// <summary>Small helpers for turning user input into safe values.</summary>
+public static class Input
+{
+    /// <summary>Trims text and makes sure it is not empty.</summary>
+    public static string RequiredText(string? value, string fieldName)
+    {
+        var text = (value ?? "").Trim();
+        if (text.Length == 0)
+            throw new AppProblem($"{fieldName} is required.");
+        return text;
+    }
+
+    /// <summary>Makes sure a number is greater than zero.</summary>
+    public static decimal PositiveAmount(decimal value, string fieldName)
+    {
+        if (value <= 0)
+            throw new AppProblem($"{fieldName} must be greater than zero.");
+        return value;
+    }
+
+    public static long PositiveWholeNumber(long value, string fieldName)
+    {
+        if (value <= 0)
+            throw new AppProblem($"{fieldName} must be at least 1.");
+        return value;
+    }
+}

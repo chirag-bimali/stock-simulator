@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+/* A calm, minimal base: light grey page, dark slate text, one indigo accent. */
+body {
+  background-color: #f6f7f9;
+  color: #1f2937;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Tables and cards share the same thin border look. */
+.card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+}
+
+.th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e5e7eb;
+  white-space: nowrap;
+}
+
+.td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #f1f2f4;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* On phones, keep tables compact and let the card scroll sideways. */
+@media (max-width: 640px) {
+  .th { padding: 8px 10px; font-size: 11px; }
+  .td { padding: 8px 10px; font-size: 13px; }
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.btn-primary { background: #4f46e5; color: white; }
+.btn-primary:hover { background: #4338ca; }
+.btn-ghost { background: white; border-color: #d1d5db; color: #374151; }
+.btn-ghost:hover { background: #f9fafb; }
+.btn-danger { background: #fee2e2; color: #b91c1c; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.input {
+  width: 100%;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  background: white;
+}
+.input:focus { outline: 2px solid #c7d2fe; border-color: #6366f1; }
+
+.label { display: block; font-size: 12px; font-weight: 600; color: #4b5563; margin-bottom: 4px; }
+.up { color: #15803d; }
+.down { color: #b91c1c; }

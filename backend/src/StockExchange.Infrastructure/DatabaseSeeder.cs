@@ -1,0 +1,98 @@
+using Microsoft.EntityFrameworkCore;
+using StockExchange.Domain.Entities;
+using StockExchange.Domain.Enums;
+
+namespace StockExchange.Infrastructure;
+
+/// <summary>Fills the database the first time the app runs so there is something to play with.</summary>
+public static class DatabaseSeeder
+{
+    public static async Task SeedAsync(AppDbContext db)
+    {
+        if (await db.Stocks.AnyAsync()) return;   // already set up
+
+        // ---- Demo accounts, one for each role ----
+        db.Users.AddRange(
+            new User { FullName = "System Admin", Email = "admin@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("admin123"), Role = UserRole.Admin, WalletBalance = 0 },
+            new User { FullName = "Exchange Officer", Email = "officer@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("officer123"), Role = UserRole.Officer, WalletBalance = 0 },
+            new User { FullName = "Himalaya Power Ltd (Company)", Email = "company@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("company123"), Role = UserRole.Company, WalletBalance = 0 },
+            new User { FullName = "Aarav Sharma", Email = "investor@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("investor123"), Role = UserRole.Investor, WalletBalance = 100_000m },
+            new User { FullName = "Sita Gurung", Email = "sita@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("investor123"), Role = UserRole.Investor, WalletBalance = 100_000m }
+        );
+
+        // ---- The bots that keep the market moving ----
+        // They are ordinary investor accounts with a big wallet; the bot trader places their orders.
+        db.Users.AddRange(
+            new User { FullName = "Market Maker Bot", Email = "maker@bots.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("bot-" + Guid.NewGuid()), Role = UserRole.Investor, WalletBalance = 500_000_000m, IsBot = true, BotStyle = "MarketMaker" },
+            new User { FullName = "Momentum Bot", Email = "momentum@bots.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("bot-" + Guid.NewGuid()), Role = UserRole.Investor, WalletBalance = 100_000_000m, IsBot = true, BotStyle = "Momentum" },
+            new User { FullName = "Contrarian Bot", Email = "contrarian@bots.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("bot-" + Guid.NewGuid()), Role = UserRole.Investor, WalletBalance = 100_000_000m, IsBot = true, BotStyle = "Contrarian" },
+            new User { FullName = "Noise Trader Bot", Email = "noise@bots.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("bot-" + Guid.NewGuid()), Role = UserRole.Investor, WalletBalance = 100_000_000m, IsBot = true, BotStyle = "Noise" }
+        );
+
+        // ---- A few companies already listed ----
+        var stocks = new[]
+        {
+            new Stock { Symbol = "NHPC", CompanyName = "Nepal Hydro Power", Sector = "Energy", CurrentPrice = 245.50m, PreviousClose = 241.00m, TotalShares = 5_000_000 },
+            new Stock { Symbol = "NTC", CompanyName = "Nepal Telecom", Sector = "Telecom", CurrentPrice = 612.00m, PreviousClose = 618.50m, TotalShares = 4_000_000 },
+            new Stock { Symbol = "NABIL", CompanyName = "Nabil Bank", Sector = "Banking", CurrentPrice = 485.00m, PreviousClose = 480.00m, TotalShares = 3_000_000 },
+            new Stock { Symbol = "HIDCL", CompanyName = "Hydroelectricity Investment", Sector = "Finance", CurrentPrice = 198.00m, PreviousClose = 199.50m, TotalShares = 2_500_000 },
+            new Stock { Symbol = "SHIVM", CompanyName = "Shivam Cements", Sector = "Manufacturing", CurrentPrice = 340.00m, PreviousClose = 336.00m, TotalShares = 1_800_000 }
+        };
+        db.Stocks.AddRange(stocks);
+        db.Settings.AddRange(
+            new Setting { Key = "Currency", Value = "NPR" },
+            new Setting { Key = "CurrencySymbol", Value = "Rs." }
+        );
+
+        // ---- Welcome news ----
+        db.NewsItems.AddRange(
+            new NewsItem { Headline = "NEPSE-style exchange simulator is open for business.", CreatedAt = DateTime.UtcNow },
+            new NewsItem { Headline = "New investors get Rs. 100,000 virtual cash to practise with.", CreatedAt = DateTime.UtcNow }
+        );
+
+        await db.SaveChangesAsync();
+
+        // ---- Give the bots shares so they can sell ----
+        var bots = db.Users.Where(u => u.IsBot).ToList();
+        foreach (var stock in stocks)
+        {
+            foreach (var bot in bots)
+            {
+                db.Holdings.Add(new Holding
+                {
+                    UserId = bot.Id,
+                    StockId = stock.Id,
+                    Quantity = 50_000,
+                    AverageBuyPrice = stock.PreviousClose
+                });
+            }
+        }
+
+        // ---- Starting price history: a wobbly walk for each stock, one point every 30 seconds ----
+        // This gives the candlestick chart 80 candles to show from the very first screen.
+        var now = DateTime.UtcNow;
+        foreach (var stock in stocks)
+        {
+            var random = new Random(stock.Id * 17 + 3);
+            var price = stock.PreviousClose;
+            const int points = 80;
+
+            for (var i = points; i >= 0; i--)
+            {
+                // Pull gently towards the current price, with a little random wobble.
+                var gap = (stock.CurrentPrice - price) / Math.Max(i, 1);
+                var wobble = price * (decimal)((random.NextDouble() - 0.5) * 0.004);
+                price = Math.Max(1m, Math.Round(price + gap * 0.5m + wobble, 2));
+
+                db.PricePoints.Add(new PricePoint
+                {
+                    StockId = stock.Id,
+                    Price = price,
+                    RecordedAt = now.AddSeconds(-i * 30)
+                });
+            }
+        }
+
+        await db.SaveChangesAsync();
+    }
+}

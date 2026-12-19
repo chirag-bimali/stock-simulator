@@ -1,0 +1,16 @@
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+
+# Node / frontend build output
+node_modules/
+dist/
+*.local
+
+# Logs and local files
+*.log
+.env
+.env.*
+.DS_Store
