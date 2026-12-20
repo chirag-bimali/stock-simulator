@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using StockExchange.Application.Contracts;
+using StockExchange.Domain;
 using StockExchange.Domain.Entities;
 using StockExchange.Domain.Enums;
 
@@ -23,7 +24,8 @@ public class WalletService
 
         var method = ParseMethod(request.Method);
 
-        var reference = $"DEP-{DateTime.UtcNow:yyyyMMddHHmmss}-{user.Id}";
+        var now = BusinessClock.UtcNow;
+        var reference = $"DEP-{now:yyyyMMddHHmmssfff}-{user.Id}";
         user.WalletBalance += amount;
 
         var deposit = new Deposit
@@ -33,7 +35,7 @@ public class WalletService
             Method = method,
             Status = DepositStatus.Completed,
             ReferenceId = reference,
-            MadeAt = DateTime.UtcNow
+            MadeAt = now
         };
         _db.Deposits.Add(deposit);
 
@@ -69,6 +71,7 @@ public class WalletService
 
         user.WalletBalance += amount;
 
+        var now = BusinessClock.UtcNow;
         var deposit = new Deposit
         {
             UserId = userId,
@@ -76,7 +79,7 @@ public class WalletService
             Method = PaymentMethod.ESewa,
             Status = DepositStatus.Completed,
             ReferenceId = transactionUuid,
-            MadeAt = DateTime.UtcNow
+            MadeAt = now
         };
         _db.Deposits.Add(deposit);
 

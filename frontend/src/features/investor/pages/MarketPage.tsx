@@ -1,191 +1,70 @@
-import { ArrowUpDown, BookOpen, Building2, CandlestickChart } from 'lucide-react'
-import { useState } from 'react'
-import { api } from '../../../shared/api/client'
-import type { OrderBook, Stock } from '../../../shared/api/types'
+import { useRef, useState, useSyncExternalStore } from 'react'
+import { request } from '../../../shared/api/client'
+import type { Order, OrderBook, Portfolio, Stock } from '../../../shared/api/types'
 import { useApp } from '../../../shared/lib/appContext'
-import { useLiveData } from '../../../shared/lib/useLiveData'
-import { changeClass, num } from '../../../shared/lib/format'
-import { Card, Empty, ErrorNote, InfoNote, Loading } from '../../../shared/ui/parts'
-import { CandleChart, type Candle } from '../../../shared/ui/CandleChart'
+import { MarketChart } from '../market/chart/MarketChart'
+import { Activity, type InvestorTrade } from '../market/Activity'
+import { Book } from '../market/Book'
+import { useInvestorAccount } from '../investorAccount'
+import { Quote } from '../market/MarketHeader'
+import { Ticket, type Draft, type Intent } from '../market/Ticket'
+import { useMarketFeed } from '../market/useMarketFeed'
+import { outcome, sellable } from '../market/orders'
+import type { Snapshot } from '../market/feed'
+import '../market/terminal.css'
 
-// Market page: all listed stocks on the left, a trade panel and order book on the right.
-
+const preference = 'stock-playground.market.symbol'
+const breakpoint = '(max-width: 860px)'
+function subscribeToWidth(notify: () => void) {
+  const query = matchMedia(breakpoint); query.addEventListener('change', notify)
+  return () => query.removeEventListener('change', notify)
+}
+function Instrument({stock,book,cash,shares,ready,busy,submit,currency}: {
+  stock:Stock; book:Snapshot<OrderBook>; cash:number|null; shares:number|null; ready:boolean; busy:boolean; submit:(order:Intent)=>void; currency:string
+}) {
+  const [draft,setDraft] = useState<Draft>(()=>({side:'Buy',type:'Limit',qty:'1',price:String(stock.currentPrice)}))
+  const [sheet,showSheet] = useState(false)
+  const edit = (patch:Partial<Draft>) => setDraft(d=>({...d,...patch}))
+  const mobile = useSyncExternalStore(subscribeToWidth, () => matchMedia(breakpoint).matches)
+  const depth = <Book key="book" book={book} currency={currency} choose={price=>{edit({price:String(price),type:'Limit'});showSheet(true)}}/>
+  const chart = <div key="chart" className="mt-chart-host"><MarketChart stockId={stock.id} symbol={stock.symbol} companyName={stock.companyName} currencySymbol={currency}/></div>
+  return <div className="mt-grid">{mobile ? [chart,depth] : [depth,chart]}
+    <Ticket {...{stock,cash,shares,ready,busy,submit,currency,draft,edit,sheet,showSheet,mobile}}/></div>
+}
 export default function MarketPage() {
-  const stocks = useLiveData<Stock[]>('/market/stocks', 4000)
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [search, setSearch] = useState('')
-
-  const list = (stocks.data ?? []).filter((s) =>
-    `${s.symbol} ${s.companyName}`.toLowerCase().includes(search.toLowerCase()))
-  const selected = (stocks.data ?? []).find((s) => s.id === selectedId) ?? null
-
-  if (stocks.loading || stocks.data === null) return <Loading />
-
-  return (
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-      <div className="xl:col-span-2 space-y-6">
-        <Card
-          title="Listed stocks"
-          icon={Building2}
-          action={<input className="input w-48" placeholder="Search symbol or name" value={search} onChange={(e) => setSearch(e.target.value)} />}
-        >
-          {list.length === 0 ? <Empty text="No stocks match your search." /> : (
-            <table className="w-full">
-              <thead>
-                <tr>
-                  <th className="th">Symbol</th><th className="th">Company</th><th className="th text-right">Price</th>
-                  <th className="th text-right">Change</th><th className="th text-right">Volume</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((s) => (
-                  <tr
-                    key={s.id}
-                    onClick={() => setSelectedId(s.id)}
-                    className={`cursor-pointer hover:bg-gray-50 ${selectedId === s.id ? 'bg-indigo-50' : ''}`}
-                  >
-                    <td className="td font-semibold">{s.symbol}</td>
-                    <td className="td text-gray-600">{s.companyName}</td>
-                    <td className="td text-right">{num(s.currentPrice)}</td>
-                    <td className={`td text-right ${changeClass(s.changePercent)}`}>
-                      {s.changePercent > 0 ? '+' : ''}{num(s.changePercent)}%
-                    </td>
-                    <td className="td text-right text-gray-500">{s.volumeToday}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Card>
-
-        {selected && <PriceCard stock={selected} />}
-      </div>
-
-      <div className="space-y-6">
-        <TradeCard stock={selected} onTraded={stocks.reload} />
-        <OrderBookCard stockId={selected?.id ?? null} />
-      </div>
-    </div>
-  )
-}
-
-/** Candlestick price chart for the selected stock: one candle every 30 seconds. */
-function PriceCard({ stock }: { stock: Stock }) {
-  const candles = useLiveData<Candle[]>(`/market/stocks/${stock.id}/candles?seconds=30&count=60`, 4000)
-  return (
-    <Card title={`${stock.symbol} candlestick chart (30-second candles)`} icon={CandlestickChart}>
-      <CandleChart candles={candles.data ?? []} />
-      <p className="mt-2 text-xs text-gray-500">{stock.companyName} - {stock.sector}</p>
-    </Card>
-  )
-}
-
-/** The form where an investor places a buy or sell order. */
-function TradeCard({ stock, onTraded }: { stock: Stock | null; onTraded: () => Promise<void> }) {
-  const { currency, refreshUser } = useApp()
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
-
-  if (!stock) {
-    return (
-      <Card title="Place an order" icon={ArrowUpDown}>
-        <Empty text="Click a stock in the list to place an order." />
-      </Card>
-    )
-  }
-
-  async function placeOrder(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!stock) return
-    const form = new FormData(event.currentTarget)
-    setError('')
-    setMessage('')
+  const {currency,refreshUser} = useApp(), stocks = useMarketFeed<Stock[]>('/market/stocks')
+  const [symbol,setSymbol] = useState(()=>{try{return localStorage.getItem(preference)}catch{return null}})
+  const stock = stocks.data?.find(s=>s.symbol===symbol) ?? stocks.data?.[0]
+  const book = useMarketFeed<OrderBook>(stock ? `/market/stocks/${stock.id}/orderbook` : null)
+  const account = useInvestorAccount(), portfolio = useMarketFeed<Portfolio>('/investor/portfolio')
+  const open = useMarketFeed<Order[]>('/investor/orders/open'), orders = useMarketFeed<Order[]>('/investor/orders'), trades = useMarketFeed<InvestorTrade[]>('/investor/trades')
+  const lock = useRef(false), [busy,setBusy] = useState(false), [message,setMessage] = useState('')
+  async function mutate(path:string, intent?:Intent) {
+    if (lock.current) return
+    lock.current = true; setBusy(true);setMessage(intent?'Submitting order…':'Cancelling order…')
     try {
-      const result = await api.post<{ message: string }>('/investor/orders', {
-        stockId: stock.id,
-        side: form.get('side'),
-        type: form.get('type'),
-        quantity: Number(form.get('quantity')),
-        limitPrice: Number(form.get('limitPrice')) || 0,
-      })
-      setMessage(result.message)
-      await refreshUser()
-      await onTraded()
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Order failed.')
+      const options = {method:'POST', body:intent, signal:AbortSignal.timeout(20000)}
+      const order = intent ? (await request<{order:Order}>(path,options)).order : await request<Order>(path,options)
+      setMessage(outcome(order))
+    } catch {
+      // Even a 400 can follow a persisted order. Never replay a mutation.
+      setMessage('Outcome unknown. Check Open Orders, Order History and Trade History before taking further action. No automatic retry.')
+    } finally {
+      for (const feed of [stocks,book,account,portfolio,open,orders,trades]) feed.refresh()
+      void refreshUser()
+      lock.current=false;setBusy(false)
     }
   }
-
-  return (
-    <Card title={`Trade ${stock.symbol}`} icon={ArrowUpDown}>
-      <form onSubmit={placeOrder} className="space-y-3" key={stock.id}>
-        <div>
-          <label className="label">Side</label>
-          <select name="side" className="input">
-            <option value="Buy">Buy</option>
-            <option value="Sell">Sell</option>
-          </select>
-        </div>
-        <div>
-          <label className="label">Order type</label>
-          <select name="type" className="input">
-            <option value="Limit">Limit (name your price)</option>
-            <option value="Market">Market (take the best price now)</option>
-          </select>
-        </div>
-        <div>
-          <label className="label">Quantity</label>
-          <input name="quantity" type="number" min={1} defaultValue={10} className="input" required />
-        </div>
-        <div>
-          <label className="label">Limit price ({currency.symbol})</label>
-          <input name="limitPrice" type="number" step="0.01" min={0} defaultValue={stock.currentPrice} className="input" />
-          <p className="mt-1 text-xs text-gray-500">Ignored for market orders.</p>
-        </div>
-        <ErrorNote message={error} />
-        <InfoNote message={message} />
-        <button className="btn btn-primary w-full"><ArrowUpDown size={15} /> Place order</button>
-      </form>
-    </Card>
-  )
-}
-
-/** The waiting buy and sell orders for one stock. */
-function OrderBookCard({ stockId }: { stockId: number | null }) {
-  const book = useLiveData<OrderBook>(`/market/stocks/${stockId ?? 0}/orderbook`, 4000)
-
-  if (!stockId) {
-    return (
-      <Card title="Order book" icon={BookOpen}>
-        <Empty text="Choose a stock to see its order book." />
-      </Card>
-    )
-  }
-
-  return (
-    <Card title={`Order book - ${book.data?.symbol ?? ''}`} icon={BookOpen}>
-      {!book.data ? <Empty text="Loading order book..." /> : (
-        <div className="grid grid-cols-2 gap-4 text-sm">
-          <div>
-            <p className="mb-1 font-semibold text-emerald-700">Buyers</p>
-            {book.data.buys.length === 0 ? <Empty text="No buyers waiting" /> : book.data.buys.map((level) => (
-              <div key={level.price} className="flex justify-between py-1">
-                <span className="text-gray-600">{num(level.price)}</span>
-                <span>{level.quantity}</span>
-              </div>
-            ))}
-          </div>
-          <div>
-            <p className="mb-1 font-semibold text-red-700">Sellers</p>
-            {book.data.sells.length === 0 ? <Empty text="No sellers waiting" /> : book.data.sells.map((level) => (
-              <div key={level.price} className="flex justify-between py-1">
-                <span className="text-gray-600">{num(level.price)}</span>
-                <span>{level.quantity}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </Card>
-  )
+  function select(s:Stock) {setSymbol(s.symbol);try{localStorage.setItem(preference,s.symbol)}catch{/* storage can be disabled */}}
+  const staleAccount = account.stale || portfolio.stale || open.stale
+  return <div className="market-terminal scheme-light min-h-full tabular-nums">
+    <h1 className="sr-only">Investor market terminal</h1>
+    {stocks.stale && <p role="status" className="mt-notice">Quotes stale · {stocks.error || 'Refreshing…'}</p>}
+    {staleAccount && <p role="status" className="mt-notice">Account data stale · {account.error || portfolio.error || open.error || 'Refreshing…'}</p>}
+    {message && <p role="status" className="mt-notice">{message}</p>}
+    {stock ? <><Quote stock={stock} stocks={stocks.data!} select={select}/><Instrument key={stock.id} stock={stock} book={book} cash={account.data?.walletBalance ?? null} shares={portfolio.data && open.data ? sellable(stock.id,portfolio.data.holdings,open.data) : null}
+      ready={!!(account.data && portfolio.data && open.data) && !staleAccount && !stocks.stale} busy={busy} submit={order=>void mutate('/investor/orders',order)} currency={currency.symbol}/></> : <p className="mt-notice">{stocks.error ? 'Quotes unavailable.' : stocks.data ? 'No listed instruments.' : 'Loading instruments…'}</p>}
+    <Activity {...{open,orders,trades,portfolio,busy}} currency={currency.symbol} cancel={id=>void mutate(`/investor/orders/${id}/cancel`)}/>
+    <footer className="mt-footer">Virtual exchange <span>Stock Playground / Market terminal</span></footer>
+  </div>
 }

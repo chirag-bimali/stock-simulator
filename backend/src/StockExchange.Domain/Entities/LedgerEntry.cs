@@ -10,5 +10,5 @@ public class LedgerEntry
     public decimal Amount { get; set; }            // positive = money in, negative = money out
     public decimal BalanceAfter { get; set; }
     public string ReferenceId { get; set; } = "";  // receipt number the user can show
-    public DateTime HappenedAt { get; set; } = DateTime.UtcNow;
+    public DateTime HappenedAt { get; set; } = BusinessClock.UtcNow;
 }

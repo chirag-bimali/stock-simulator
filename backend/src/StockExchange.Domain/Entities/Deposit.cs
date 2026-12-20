@@ -9,5 +9,5 @@ public class Deposit
     public Enums.PaymentMethod Method { get; set; }
     public Enums.DepositStatus Status { get; set; } = Enums.DepositStatus.Completed;
     public string ReferenceId { get; set; } = "";  // receipt number
-    public DateTime MadeAt { get; set; } = DateTime.UtcNow;
+    public DateTime MadeAt { get; set; } = BusinessClock.UtcNow;
 }

@@ -31,6 +31,15 @@ public record StockView(
     long TotalShares,
     long VolumeToday);
 
+public record StockQuoteView : StockView
+{
+    public StockQuoteView(StockView stock, decimal? dayHigh, decimal? dayLow) : base(stock)
+        => (DayHigh, DayLow) = (dayHigh, dayLow);
+
+    public decimal? DayHigh { get; }
+    public decimal? DayLow { get; }
+}
+
 public record OrderView(
     int Id,
     int StockId,
@@ -54,6 +63,10 @@ public record TradeView(
     string BuyerName,
     string SellerName,
     DateTime TradedAt);
+
+public record InvestorTradeView(int Id, int StockId, string Symbol, long Quantity, decimal Price,
+    decimal TotalValue, string BuyerName, string SellerName, DateTime TradedAt, string Side, string Type)
+    : TradeView(Id, StockId, Symbol, Quantity, Price, TotalValue, BuyerName, SellerName, TradedAt);
 
 public record HoldingView(
     int StockId,

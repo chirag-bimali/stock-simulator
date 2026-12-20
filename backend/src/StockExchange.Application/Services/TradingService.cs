@@ -1,9 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using StockExchange.Application.Contracts;
+using StockExchange.Domain;
 using StockExchange.Domain.Entities;
 using StockExchange.Domain.Enums;
 
 namespace StockExchange.Application.Services;
+
+// After settlement fails the bot round must end, not continue with detached entities.
+internal sealed class SettlementProblem(string message) : AppProblem(message) { }
 
 /// <summary>
 /// The matching engine. When a user places an order it is checked against the order book:
@@ -27,6 +31,31 @@ public class TradingService
         var type = ParseType(request.Type);
         var quantity = Input.PositiveWholeNumber(request.Quantity, "Quantity");
 
+        var outcome = await _db.InTransactionAsync<(PlaceOrderResult? Result, AppProblem? Rejection)>(async () =>
+        {
+            await _db.LockOrderBookAsync(request.StockId);
+            (User user, Order order, Stock stock) placement;
+            try
+            {
+                placement = await PrepareOrderAsync(userId, request, side, type, quantity);
+            }
+            catch (AppProblem rejection)
+            {
+                // No placement changes yet. Keep the bot round's tracked entities intact.
+                return (null, rejection);
+            }
+
+            var result = await PlaceAndMatchAsync(placement.user, placement.order, placement.stock);
+            return (result, null);
+        });
+
+        if (outcome.Rejection is not null) throw outcome.Rejection;
+        return outcome.Result!;
+    }
+
+    private async Task<(User, Order, Stock)> PrepareOrderAsync(int userId, PlaceOrderRequest request,
+        OrderSide side, OrderType type, long quantity)
+    {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppProblem("User not found.", 404);
         var stock = await _db.Stocks.FirstOrDefaultAsync(s => s.Id == request.StockId && s.IsActive)
@@ -52,39 +81,42 @@ public class TradingService
             Status = OrderStatus.Open,
             Quantity = quantity,
             LimitPrice = limitPrice,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = BusinessClock.UtcNow
         };
 
         if (side == OrderSide.Buy)
         {
-            // Hold the cash the buyer might need for the whole order.
-            var needed = limitPrice * quantity;
-            if (user.WalletBalance < needed)
-                throw new AppProblem($"Not enough cash. You need {needed:N2} for this order.");
-            order.ReservedCash = needed;
-            user.WalletBalance -= needed;
+            order.ReservedCash = limitPrice * quantity;
+            if (user.WalletBalance < order.ReservedCash)
+                throw new AppProblem($"Not enough cash. You need {order.ReservedCash:N2} for this order.");
         }
-        else
-        {
-            await EnsureUserOwnsSharesAsync(userId, stock.Id, quantity);
-        }
+        else await EnsureUserOwnsSharesAsync(userId, stock.Id, quantity);
 
+        return (user, order, stock);
+    }
+
+    private async Task<PlaceOrderResult> PlaceAndMatchAsync(User user, Order order, Stock stock)
+    {
+        user.WalletBalance -= order.ReservedCash;
         _db.Orders.Add(order);
         await _db.SaveChangesAsync();
 
         var trades = await MatchOrderAsync(order, stock);
 
         // Market orders never wait: they are finished once no more shares can trade at the market price.
-        if (type == OrderType.Market)
+        if (order.Type == OrderType.Market)
         {
+            user.WalletBalance += order.ReservedCash;
+            order.ReservedCash = 0;
             order.Status = order.FilledQuantity > 0 ? OrderStatus.Filled : OrderStatus.Cancelled;
-            order.ClosedAt = DateTime.UtcNow;
+            order.ClosedAt = BusinessClock.UtcNow;
         }
 
         await _db.SaveChangesAsync();
 
         var message = trades.Count > 0
             ? $"Order placed. {trades.Sum(t => t.Quantity)} share(s) traded right away."
+            : order.Status == OrderStatus.Cancelled ? "No shares traded. Market order cancelled."
             : "Order placed and waiting in the order book.";
 
         return new PlaceOrderResult(message, trades, ToView(order, stock.Symbol));
@@ -139,7 +171,7 @@ public class TradingService
             var seller = await _db.Users.FirstAsync(u => u.Id == sellOrder.UserId);
 
             tradeViews.Add(new TradeView(0, stock.Id, stock.Symbol, tradeQuantity, tradePrice, tradeValue,
-                buyer.FullName, seller.FullName, DateTime.UtcNow));
+                buyer.FullName, seller.FullName, BusinessClock.UtcNow));
         }
 
         return tradeViews;
@@ -161,7 +193,11 @@ public class TradingService
         var seller = await _db.Users.FirstAsync(u => u.Id == sellOrder.UserId);
 
         // Release the buyer's reserved cash for the shares bought, then charge the actual price.
-        var buyerReserved = buyOrder.LimitPrice * quantity;
+        // A market buy never rests: its whole hold is available at the execution price.
+        var buyerReserved = buyOrder.Type == OrderType.Market
+            ? Math.Min(buyOrder.ReservedCash, total) : buyOrder.LimitPrice * quantity;
+        if (buyer.WalletBalance + buyerReserved < total)
+            throw new SettlementProblem("Not enough cash at the execution price.");
         buyOrder.ReservedCash -= buyerReserved;
         if (buyOrder.ReservedCash < 0) buyOrder.ReservedCash = 0;
         // The reserved cash already left the wallet; return any difference and charge the trade.
@@ -172,11 +208,13 @@ public class TradingService
 
         // Shares move from seller to buyer, and average buy price is recalculated.
         var sellerHolding = await _db.Holdings.FirstOrDefaultAsync(h => h.UserId == seller.Id && h.StockId == stock.Id)
-                            ?? throw new AppProblem("Seller does not own these shares.");
+                            ?? throw new SettlementProblem("Seller does not own these shares.");
         sellerHolding.Quantity -= quantity;
         if (sellerHolding.Quantity <= 0) _db.Holdings.Remove(sellerHolding);
 
-        var buyerHolding = await _db.Holdings.FirstOrDefaultAsync(h => h.UserId == buyer.Id && h.StockId == stock.Id);
+        // An earlier fill in this match may have created the holding since the first save.
+        var buyerHolding = _db.Holdings.Local.FirstOrDefault(h => h.UserId == buyer.Id && h.StockId == stock.Id)
+            ?? await _db.Holdings.FirstOrDefaultAsync(h => h.UserId == buyer.Id && h.StockId == stock.Id);
         if (buyerHolding == null)
         {
             _db.Holdings.Add(new Holding
@@ -194,7 +232,7 @@ public class TradingService
             buyerHolding.AverageBuyPrice = Math.Round((oldValue + total) / buyerHolding.Quantity, 2);
         }
 
-        var now = DateTime.UtcNow;
+        var now = BusinessClock.UtcNow;
         var reference = $"TRD-{stock.Symbol}-{now:HHmmssfff}";
 
         _db.LedgerEntries.Add(new LedgerEntry
@@ -203,7 +241,7 @@ public class TradingService
             Type = "Buy",
             Description = $"Bought {quantity} {stock.Symbol} at {price:N2}",
             Amount = -total,
-            BalanceAfter = buyer.WalletBalance,
+            BalanceAfter = buyer.WalletBalance + (buyOrder.Type == OrderType.Market ? buyOrder.ReservedCash : 0),
             ReferenceId = reference,
             HappenedAt = now
         });
@@ -257,7 +295,7 @@ public class TradingService
         else if (order.FilledQuantity >= order.Quantity)
         {
             order.Status = OrderStatus.Filled;
-            order.ClosedAt = DateTime.UtcNow;
+            order.ClosedAt = BusinessClock.UtcNow;
         }
         else order.Status = OrderStatus.PartiallyFilled;
     }
@@ -297,30 +335,43 @@ public class TradingService
         }
 
         order.Status = OrderStatus.Cancelled;
-        order.ClosedAt = DateTime.UtcNow;
+        order.ClosedAt = BusinessClock.UtcNow;
         await _db.SaveChangesAsync();
 
         var stock = await _db.Stocks.FirstAsync(s => s.Id == order.StockId);
         return ToView(order, stock.Symbol);
     }
 
-    public async Task<List<OrderView>> GetMyOrdersAsync(int userId)
+    public async Task<List<OrderView>> GetMyOrdersAsync(int userId, bool openOnly = false)
     {
-        var orders = await _db.Orders.Where(o => o.UserId == userId).OrderByDescending(o => o.CreatedAt).Take(100).ToListAsync();
-        var stocks = await _db.Stocks.ToListAsync();
-        var symbols = stocks.ToDictionary(s => s.Id, s => s.Symbol);
+        var orders = _db.Orders.AsNoTracking().Where(o => o.UserId == userId);
+        if (openOnly) orders = orders.Where(o => o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled);
+        orders = orders.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id);
+        if (!openOnly) orders = orders.Take(100);
 
-        return orders.Select(o => ToView(o, symbols.GetValueOrDefault(o.StockId, ""))).ToList();
+        return await orders.Select(o => ToView(o, _db.Stocks.Where(s => s.Id == o.StockId)
+            .Select(s => s.Symbol).FirstOrDefault() ?? "")).ToListAsync();
     }
 
-    public async Task<List<TradeView>> GetMyTradesAsync(int userId)
+    public async Task<List<InvestorTradeView>> GetMyTradesAsync(int userId)
     {
-        var trades = await _db.Trades
-            .Where(t => t.BuyerId == userId || t.SellerId == userId)
-            .OrderByDescending(t => t.TradedAt)
-            .Take(100)
-            .ToListAsync();
-        return await ToTradeViewsAsync(trades);
+        var rows = await (from t in _db.Trades.AsNoTracking()
+            where t.BuyerId == userId || t.SellerId == userId
+            let isBuy = t.BuyerId == userId
+            let orderId = isBuy ? t.BuyOrderId : t.SellOrderId
+            orderby t.TradedAt descending, t.Id descending
+            select new
+            {
+                t, isBuy,
+                Symbol = _db.Stocks.Where(s => s.Id == t.StockId).Select(s => s.Symbol).FirstOrDefault(),
+                Buyer = _db.Users.Where(u => u.Id == t.BuyerId).Select(u => u.FullName).FirstOrDefault(),
+                Seller = _db.Users.Where(u => u.Id == t.SellerId).Select(u => u.FullName).FirstOrDefault(),
+                Type = _db.Orders.Where(o => o.Id == orderId && o.UserId == userId).Select(o => (OrderType?)o.Type).FirstOrDefault()
+            }).Take(100).ToListAsync();
+
+        return rows.Select(r => new InvestorTradeView(r.t.Id, r.t.StockId, r.Symbol ?? "", r.t.Quantity,
+            r.t.Price, r.t.TotalValue, r.Buyer ?? "Unknown", r.Seller ?? "Unknown", r.t.TradedAt,
+            r.isBuy ? "Buy" : "Sell", r.Type?.ToString() ?? "Unknown")).ToList();
     }
 
     public async Task<List<TradeView>> GetRecentTradesAsync(int? stockId = null)

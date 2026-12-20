@@ -35,7 +35,7 @@ public class Ipo
     /// <summary>Who applied for and who got shares.</summary>
     public List<IpoApplication> Applications { get; set; } = new();
 
-    public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
+    public DateTime SubmittedAt { get; set; } = BusinessClock.UtcNow;
     public DateTime? ReviewedAt { get; set; }
     public DateTime? OpenedAt { get; set; }
     public DateTime? AllottedAt { get; set; }

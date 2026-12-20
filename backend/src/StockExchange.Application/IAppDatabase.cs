@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using StockExchange.Application.Contracts;
 using StockExchange.Domain.Entities;
 
 namespace StockExchange.Application;
@@ -22,6 +23,11 @@ public interface IAppDatabase
     DbSet<PricePoint> PricePoints { get; }
     DbSet<NewsItem> NewsItems { get; }
     DbSet<Setting> Settings { get; }
+
+    Task<List<CandleView>> ReadCandlesAsync(int stockId, TimeSpan interval, DateTime since, DateTime through);
+
+    Task<T> InTransactionAsync<T>(Func<Task<T>> work);
+    Task LockOrderBookAsync(int stockId);
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

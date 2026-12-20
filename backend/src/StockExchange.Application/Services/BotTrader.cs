@@ -186,7 +186,7 @@ public class BotTrader
         {
             await _trading.PlaceOrderAsync(userId, new PlaceOrderRequest(stockId, side.ToString(), type.ToString(), quantity, limitPrice));
         }
-        catch (AppProblem)
+        catch (AppProblem ex) when (ex is not SettlementProblem)
         {
             // A bot order that breaks a rule is simply skipped. It is only pretend trading.
         }

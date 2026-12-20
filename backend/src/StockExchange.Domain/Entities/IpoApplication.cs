@@ -10,7 +10,7 @@ public class IpoApplication
     public long SharesAllotted { get; set; }
     public decimal AmountPaid { get; set; }        // money kept back when applying
     public Enums.IpoApplicationStatus Status { get; set; } = Enums.IpoApplicationStatus.Applied;
-    public DateTime AppliedAt { get; set; } = DateTime.UtcNow;
+    public DateTime AppliedAt { get; set; } = BusinessClock.UtcNow;
 
     public Ipo? Ipo { get; set; }
     public User? User { get; set; }

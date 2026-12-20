@@ -19,9 +19,15 @@ export function clearLogin() {
   localStorage.removeItem(USER_KEY)
 }
 
-export async function request<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
+}
+
+export async function request<T>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const token = getToken()
   const response = await fetch(`/api${path}`, {
+    signal: options.signal,
     method: options.method ?? 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -32,14 +38,13 @@ export async function request<T>(path: string, options: { method?: string; body?
 
   if (response.status === 204) return undefined as T
 
-  const text = await response.text()
-  const data = text ? JSON.parse(text) : null
-
   if (!response.ok) {
-    // The backend sends { message: "..." } for problems the user can fix.
-    throw new Error(data?.message ?? 'Something went wrong. Please try again.')
+    // Proxies can return plain text or HTML instead of the API's JSON message.
+    const problem = await response.json().catch(() => null)
+    throw new ApiError(response.status, problem?.message ?? 'Something went wrong. Please try again.')
   }
-  return data as T
+  const text = await response.text()
+  return (text ? JSON.parse(text) : null) as T
 }
 
 export const api = {

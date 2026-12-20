@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using StockExchange.Application.Contracts;
+using StockExchange.Domain;
 using StockExchange.Domain.Entities;
 
 namespace StockExchange.Application.Services;
@@ -14,20 +15,23 @@ public class MarketService
         _db = db;
     }
 
-    public async Task<List<StockView>> GetStocksAsync()
+    public async Task<List<StockQuoteView>> GetStocksAsync()
     {
         var stocks = await _db.Stocks.Where(s => s.IsActive).OrderBy(s => s.Symbol).ToListAsync();
-        var startOfToday = DateTime.UtcNow.Date;
+        var startOfToday = BusinessClock.UtcNow.Date;
 
-        // Total shares traded today, per stock.
+        var tomorrow = startOfToday.AddDays(1);
         var todayTrades = await _db.Trades
-            .Where(t => t.TradedAt >= startOfToday)
+            .Where(t => t.TradedAt >= startOfToday && t.TradedAt < tomorrow)
             .GroupBy(t => t.StockId)
-            .Select(g => new { StockId = g.Key, Volume = g.Sum(t => t.Quantity) })
-            .ToListAsync();
-        var volumeByStock = todayTrades.ToDictionary(v => v.StockId, v => v.Volume);
+            .Select(g => new { StockId = g.Key, Volume = g.Sum(t => t.Quantity), High = g.Max(t => t.Price), Low = g.Min(t => t.Price) })
+            .ToDictionaryAsync(v => v.StockId);
 
-        return stocks.Select(s => ToView(s, volumeByStock.GetValueOrDefault(s.Id))).ToList();
+        return stocks.Select(s =>
+        {
+            var day = todayTrades.GetValueOrDefault(s.Id);
+            return new StockQuoteView(ToView(s, day?.Volume ?? 0), day?.High, day?.Low);
+        }).ToList();
     }
 
     public async Task<StockView> GetStockAsync(int stockId)
@@ -51,56 +55,20 @@ public class MarketService
     /// Builds candlestick candles for a stock: each candle covers a slice of time (30 seconds by default)
     /// and holds the open, high, low and close price from the real trades in that slice.
     /// </summary>
-    public async Task<List<CandleView>> GetCandlesAsync(int stockId, int seconds = 30, int count = 60)
+    public async Task<List<CandleView>> GetCandlesAsync(int stockId, int seconds = 30, int count = 60, bool deep = false)
     {
+        if (seconds is not (30 or 60 or 300 or 900 or 1800 or 3600 or 14400 or 86400))
+            throw new AppProblem("Unsupported candle interval.");
+        if (count < 1 || count > (deep ? 1200 : 300))
+            throw new AppProblem(deep ? "Candle count must be between 1 and 1200." : "Candle count must be between 1 and 300.");
+
         if (!await _db.Stocks.AnyAsync(s => s.Id == stockId))
             throw new AppProblem("Stock not found.", 404);
 
-        var since = DateTime.UtcNow.AddSeconds(-seconds * (count + 1));
-        var points = await _db.PricePoints
-            .Where(p => p.StockId == stockId && p.RecordedAt >= since)
-            .OrderBy(p => p.RecordedAt)
-            .ToListAsync();
-        var trades = await _db.Trades
-            .Where(t => t.StockId == stockId && t.TradedAt >= since)
-            .ToListAsync();
-
-        // Which time slice a moment belongs to: the start of the 30-second block it falls in.
-        static DateTime BucketStart(DateTime time, int sizeSeconds)
-        {
-            var utc = time.Kind == DateTimeKind.Utc ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc);
-            var epochSeconds = new DateTimeOffset(utc).ToUnixTimeSeconds();
-            var start = epochSeconds - (epochSeconds % sizeSeconds);
-            return DateTimeOffset.FromUnixTimeSeconds(start).UtcDateTime;
-        }
-
-        var pricesByBucket = new SortedDictionary<DateTime, List<decimal>>();
-        foreach (var point in points)
-        {
-            var key = BucketStart(point.RecordedAt, seconds);
-            if (!pricesByBucket.TryGetValue(key, out var list))
-            {
-                list = new List<decimal>();
-                pricesByBucket[key] = list;
-            }
-            list.Add(point.Price);
-        }
-
-        var volumeByBucket = trades
-            .GroupBy(t => BucketStart(t.TradedAt, seconds))
-            .ToDictionary(g => g.Key, g => g.Sum(t => t.Quantity));
-
-        var candles = pricesByBucket
-            .Select(pair => new CandleView(
-                pair.Key,
-                pair.Value.First(),          // open: first price in the slice
-                pair.Value.Max(),            // high
-                pair.Value.Min(),            // low
-                pair.Value.Last(),           // close: last price in the slice
-                volumeByBucket.GetValueOrDefault(pair.Key)))
-            .ToList();
-
-        return candles.TakeLast(count).ToList();
+        var now = new DateTimeOffset(BusinessClock.UtcNow);
+        var currentBucket = now.ToUnixTimeSeconds() / seconds * seconds;
+        var since = DateTimeOffset.FromUnixTimeSeconds(currentBucket - (count - 1L) * seconds);
+        return await _db.ReadCandlesAsync(stockId, TimeSpan.FromSeconds(seconds), since.UtcDateTime, now.UtcDateTime);
     }
 
     /// <summary>The latest price points for the chart of one stock.</summary>
@@ -188,7 +156,7 @@ public class MarketService
         if (await _db.WatchlistItems.AnyAsync(w => w.UserId == userId && w.StockId == stockId))
             return;
 
-        _db.WatchlistItems.Add(new WatchlistItem { UserId = userId, StockId = stockId, AddedAt = DateTime.UtcNow });
+        _db.WatchlistItems.Add(new WatchlistItem { UserId = userId, StockId = stockId, AddedAt = BusinessClock.UtcNow });
         await _db.SaveChangesAsync();
     }
 

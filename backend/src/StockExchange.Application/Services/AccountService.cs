@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using StockExchange.Application.Contracts;
+using StockExchange.Domain;
 using StockExchange.Domain.Entities;
 using StockExchange.Domain.Enums;
 
@@ -33,20 +34,27 @@ public class AccountService
         // Anyone can sign up as an investor or an officer. The admin is created at startup only.
         var role = ParsePublicRole(request.Role);
 
+        var signupBonus = BusinessClock.SignupBonusEnabled ? SignupBonus : 0m;
+        var passwordHash = BusinessClock.PasswordWorkFactor is int workFactor
+            ? BCrypt.Net.BCrypt.HashPassword(password, workFactor)
+            : BCrypt.Net.BCrypt.HashPassword(password);
         var user = new User
         {
             FullName = fullName,
             Email = email,
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            PasswordHash = passwordHash,
             Role = role,
-            WalletBalance = SignupBonus,
-            JoinedAt = DateTime.UtcNow
+            WalletBalance = signupBonus,
+            JoinedAt = BusinessClock.UtcNow
         };
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
 
-        AddWelcomeLedgerEntry(user);
-        await _db.SaveChangesAsync();
+        if (signupBonus > 0)
+        {
+            AddWelcomeLedgerEntry(user);
+            await _db.SaveChangesAsync();
+        }
 
         return BuildLoginResult(user);
     }

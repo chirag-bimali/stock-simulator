@@ -12,5 +12,5 @@ public class Trade
     public long Quantity { get; set; }
     public decimal Price { get; set; }
     public decimal TotalValue { get; set; }
-    public DateTime TradedAt { get; set; } = DateTime.UtcNow;
+    public DateTime TradedAt { get; set; } = BusinessClock.UtcNow;
 }

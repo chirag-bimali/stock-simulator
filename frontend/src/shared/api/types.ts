@@ -22,6 +22,8 @@ export interface Stock {
   changePercent: number
   totalShares: number
   volumeToday: number
+  dayHigh: number | null
+  dayLow: number | null
 }
 
 export interface Order {

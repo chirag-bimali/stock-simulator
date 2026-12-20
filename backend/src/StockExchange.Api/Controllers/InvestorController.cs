@@ -53,11 +53,14 @@ public class InvestorController : ControllerBase
     [HttpGet("orders")]
     public async Task<List<OrderView>> MyOrders() => await _trading.GetMyOrdersAsync(User.GetUserId());
 
+    [HttpGet("orders/open")]
+    public async Task<List<OrderView>> MyOpenOrders() => await _trading.GetMyOrdersAsync(User.GetUserId(), openOnly: true);
+
     [HttpPost("orders/{id:int}/cancel")]
     public async Task<OrderView> CancelOrder(int id) => await _trading.CancelOrderAsync(User.GetUserId(), id);
 
     [HttpGet("trades")]
-    public async Task<List<TradeView>> MyTrades() => await _trading.GetMyTradesAsync(User.GetUserId());
+    public async Task<List<InvestorTradeView>> MyTrades() => await _trading.GetMyTradesAsync(User.GetUserId());
 
     // ---- Wallet and deposits ----
     [HttpGet("wallet")]

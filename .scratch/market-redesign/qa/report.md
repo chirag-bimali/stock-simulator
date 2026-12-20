@@ -1,0 +1,30 @@
+# Market QA — fdac7ef + uncommitted implementation
+
+**Recommendation: hold.** The new browser flow submits exactly once on confirmation and shows the right investor-side history. An existing engine path, exposed by the Market ticket, removes virtual cash even when no purchase happens. The tablet ticket also clips. No source edits, commits, deployments, real accounts, payments, or live database/service calls.
+
+## Findings and reproduction
+
+1. **High — no-fill market buy removes available cash.** On a disposable exchange, use an instrument with a last quote of Rs. 10 and no resting asks. Record the investor balance, submit a Market Buy for 4, then read the investor's orders and balance again. Expected: no shares, no open order and unchanged cash. Actual on two runs: order `Cancelled`, 0 filled, 0 open orders, balance **99,980 → 99,940**. By contrast, placing/cancelling a limit bid for 3 at 5 reserved and returned the full 15. See `integration.log`. The part of TradingService that closes market orders is unchanged from the base commit; not evidence of a redesign regression.
+2. **Medium — desktop ticket clipped at intermediate widths.** Open `/investor/market` at 861×844 or 1024×844 with a funded investor and wait for the book. Expected: review button, cash amount and sizing controls fit without page-level scrolling. Actual: right edge of ticket contents extends outside its panel and the viewport; document widths 878 and 1041 respectively, still present after layout settled. `market-861.png`, `integration.log`. No document overflow at 320, 360, 390, 768 or 1440 in this check.
+3. **Permissions decision needed.** Anonymous `GET /api/investor/orders/open` returned 401; an authenticated Officer got 200 for their own list, rather than the 403 expected if this route is investor-only. The controller uses the pre-existing `[Authorize]` policy while the frontend guards this area by role. No access to another person's orders observed; non-owner cancellation returned 404. Treat as a policy discrepancy, not proof of data exposure. No cross-role writes attempted.
+
+## Acceptance coverage
+
+| Status | Criterion | Evidence |
+|---|---|---|
+| Pass | Builds and project tests | .NET 8.0.428 MarketReads built all 4 app projects and the test harness with zero warnings/errors; `DOTNET=… bash tests/MarketReads/run.sh` passed its disposable PostgreSQL 18.7 tests. `npm run build` passed; `node --test tests/*.test.mjs`: 14/14. `chart-browser.mjs` and `market-browser.mjs` each passed both viewport scenarios. Lint exited 0 with four warnings outside changed Market files. |
+| Pass | Terminal shell, header, remembered symbol | Production build displayed no dashboard sidebar or prototype controls. Search, select, reload retained selection. Opened profile/notifications, keyboard-dismissed and returned to dashboard. Desktop screenshot shows quote, change, cash, daily high/low/volume. MarketReads checked UTC boundaries and no-trade values. |
+| Pass | Depth and charts | Book filter, cumulative totals, spread, depth-to-limit tested across suites/browser. All seven intervals activated; styles, inspection/crosshair, keyboard pan, zoom, modal restore, study calculation/warmup and empty candle state covered by suites. |
+| Pass | Review, back, sizing and successful execution | Two disposable same-name investors. Seller had 7 shares, 3 committed; a further 5-share sell was rejected (400). Buy review and Back created zero HTTP writes/orders. One confirmation generated exactly one POST, filled 2 at 10. Accounts independently returned Buy/Market vs Sell/Limit; rendered buyer row had quantity 2/value 20. Buyer's sell-at-100% selected exactly 2. Zero quantity disabled review. |
+| Fail | Available cash after unfilled order | See finding 1. |
+| Pass | Activity and cancellation | Unbounded open-order read including partial orders, history cap, trade attribution tested. Browser checked account views and cancellation confirmation/unknown response; real API cancellation removed remainder. Real limit-buy cash reservation/refund also verified. |
+| Pass | Phone layout, keyboard basics | 390×844 chart over foldable book, activity tabs and sticky Buy/Sell. Sheet opened; physical Escape restored Buy focus. Search focus and chart keyboard interactions covered. No page overflow at tested phone widths. |
+| Fail | Responsive layout across breakpoints | See finding 2. |
+| Pass | Failure and recovery | Account HTTP 503 after first good result produced a visible stale notice and disabled review; next healthy poll cleared notice. Suites covered coalescing, stale/out-of-order reads, empty states and no automatic cancellation retry. |
+| Not run | Further accessibility/interaction assurance | No screen-reader/device Safari or Firefox runs, automated contrast audit, touch gesture validation, physical mouse drag/wheel or timing assertion for depth flash. No exhaustive concurrency/idempotency test. |
+
+## Evidence and isolation
+
+`market-desktop.png` (1440×900), `market-mobile.png` and `market-mobile-sheet.png` (390×844) are actual browser captures of seeded simulator data and a disposable QA investor, not mocked API responses. The private exchange had short trade history, so fewer candles than the approved illustrative reference; the sheet shown is Buy. Top-level layout and desktop/mobile ordering agree with the reference; these are not pixel-diff claims.
+
+Builds ran from a separate source copy (including untracked implementation/tests). Node 26.15.1, Vite 8.4.4, Chrome for Testing 158.0.8127.88. Actual API bound only to loopback :39581 via Kestrel endpoint override. Both PostgreSQL test clusters used private Unix sockets without TCP. Browser integration proxied only to the isolated API, on an ephemeral loopback frontend port. QA API stopped, integration cluster deleted, and the runner cleaned its own cluster. `integration.log` contains only sanitized scalar results. No credentials recorded.

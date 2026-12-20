@@ -11,8 +11,8 @@ public class Stock
     public decimal PreviousClose { get; set; }      // price at the start of the day, used for % change
     public long TotalShares { get; set; }           // how many shares exist in total
     public bool IsActive { get; set; } = true;
-    public DateTime ListedAt { get; set; } = DateTime.UtcNow;
+    public DateTime ListedAt { get; set; } = BusinessClock.UtcNow;
 
     /// <summary>The last calendar day the ticker rolled over the previous close.</summary>
-    public DateTime LastTickedDate { get; set; } = DateTime.UtcNow.Date;
+    public DateTime LastTickedDate { get; set; } = BusinessClock.UtcNow.Date;
 }

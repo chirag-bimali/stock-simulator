@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using StockExchange.Application.Contracts;
+using StockExchange.Domain;
 using StockExchange.Domain.Entities;
 using StockExchange.Domain.Enums;
 
@@ -40,7 +41,7 @@ public class IpoService
             PricePerShare = fields.PricePerShare,
             ProposedOpenDate = fields.ProposedOpenDate,
             Status = IpoStatus.Submitted,
-            SubmittedAt = DateTime.UtcNow
+            SubmittedAt = BusinessClock.UtcNow
         };
         _db.Ipos.Add(ipo);
         await _db.SaveChangesAsync();
@@ -67,7 +68,7 @@ public class IpoService
             ipo.Status = IpoStatus.Submitted;
             ipo.RejectionReason = "";
             ipo.ReviewedAt = null;
-            ipo.SubmittedAt = DateTime.UtcNow;
+            ipo.SubmittedAt = BusinessClock.UtcNow;
         }
 
         await _db.SaveChangesAsync();
@@ -104,10 +105,10 @@ public class IpoService
             ipo.ContactEmail, ipo.ContactPhone), ignoreIpoId: ipo.Id);
 
         ApplyFields(ipo, fields, includeProposedDate: false);
-        ipo.ReviewedAt = DateTime.UtcNow;
+        ipo.ReviewedAt = BusinessClock.UtcNow;
 
         var openDate = AsUtcDate(request.OpenDate);
-        if (openDate <= DateTime.UtcNow)
+        if (openDate <= BusinessClock.UtcNow)
         {
             // Today or already past: open straight away.
             OpenNow(ipo);
@@ -133,7 +134,7 @@ public class IpoService
         var reason = Input.RequiredText(request.Reason, "Rejection reason");
         ipo.Status = IpoStatus.Rejected;
         ipo.RejectionReason = reason;
-        ipo.ReviewedAt = DateTime.UtcNow;
+        ipo.ReviewedAt = BusinessClock.UtcNow;
         await _db.SaveChangesAsync();
         return ToView(ipo, null);
     }
@@ -154,7 +155,7 @@ public class IpoService
     /// <summary>Opens every verified IPO whose opening date has arrived. Called by a small background worker.</summary>
     public async Task<int> OpenDueIposAsync()
     {
-        var now = DateTime.UtcNow;
+        var now = BusinessClock.UtcNow;
         var due = await _db.Ipos
             .Where(i => i.Status == IpoStatus.Upcoming && i.OpenDate != null && i.OpenDate <= now)
             .ToListAsync();
@@ -167,12 +168,12 @@ public class IpoService
     private void OpenNow(Ipo ipo)
     {
         ipo.Status = IpoStatus.Open;
-        ipo.OpenedAt = DateTime.UtcNow;
-        if (ipo.OpenDate == null || ipo.OpenDate > DateTime.UtcNow) ipo.OpenDate = AsUtcDate(DateTime.UtcNow);
+        ipo.OpenedAt = BusinessClock.UtcNow;
+        if (ipo.OpenDate == null || ipo.OpenDate > BusinessClock.UtcNow) ipo.OpenDate = AsUtcDate(BusinessClock.UtcNow);
         _db.NewsItems.Add(new NewsItem
         {
             Headline = $"{ipo.CompanyName} ({ipo.Symbol}) IPO is now open for applications.",
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = BusinessClock.UtcNow
         });
     }
 
@@ -245,7 +246,7 @@ public class IpoService
             SharesRequested = shares,
             AmountPaid = amount,
             Status = IpoApplicationStatus.Applied,
-            AppliedAt = DateTime.UtcNow
+            AppliedAt = BusinessClock.UtcNow
         };
         _db.IpoApplications.Add(application);
         ipo.SharesApplied += shares;
@@ -357,7 +358,7 @@ public class IpoService
                     Amount = refund,
                     BalanceAfter = user.WalletBalance,
                     ReferenceId = $"IPO-REFUND-{ipo.Symbol}-{user.Id}",
-                    HappenedAt = DateTime.UtcNow
+                    HappenedAt = BusinessClock.UtcNow
                 });
             }
         }
@@ -372,13 +373,14 @@ public class IpoService
             PreviousClose = ipo.PricePerShare,
             TotalShares = ipo.TotalShares,
             IsActive = true,
-            ListedAt = DateTime.UtcNow
+            ListedAt = BusinessClock.UtcNow
         };
         _db.Stocks.Add(stock);
         await _db.SaveChangesAsync();
 
         // The bots get a slice of the new stock so it starts trading straight away.
-        await BotHoldings.GiveBotsSharesAsync(_db, stock);
+        if (BusinessClock.BotHoldingsEnabled)
+            await BotHoldings.GiveBotsSharesAsync(_db, stock);
 
         // Give each allotted investor their shares at the IPO price.
         foreach (var application in ipo.Applications.Where(a => a.SharesAllotted > 0))
@@ -403,13 +405,13 @@ public class IpoService
         }
 
         ipo.Status = IpoStatus.Allotted;
-        ipo.AllottedAt = DateTime.UtcNow;
+        ipo.AllottedAt = BusinessClock.UtcNow;
         await _db.SaveChangesAsync();
 
         _db.NewsItems.Add(new NewsItem
         {
             Headline = $"{ipo.CompanyName} ({ipo.Symbol}) listed after IPO allotment.",
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = BusinessClock.UtcNow
         });
         await _db.SaveChangesAsync();
 
@@ -438,7 +440,7 @@ public class IpoService
                 Amount = application.AmountPaid,
                 BalanceAfter = user.WalletBalance,
                 ReferenceId = $"IPO-CLOSE-{ipo.Symbol}-{user.Id}",
-                HappenedAt = DateTime.UtcNow
+                HappenedAt = BusinessClock.UtcNow
             });
         }
 
@@ -500,7 +502,7 @@ public class IpoService
 
     private static void EnsureProposedDateNotPast(DateTime proposedOpenDate)
     {
-        if (proposedOpenDate < DateTime.UtcNow.Date)
+        if (proposedOpenDate < BusinessClock.UtcNow.Date)
             throw new AppProblem("Proposed opening date cannot be in the past.");
     }
 

@@ -6,5 +6,5 @@ public class WatchlistItem
     public int Id { get; set; }
     public int UserId { get; set; }
     public int StockId { get; set; }
-    public DateTime AddedAt { get; set; } = DateTime.UtcNow;
+    public DateTime AddedAt { get; set; } = BusinessClock.UtcNow;
 }

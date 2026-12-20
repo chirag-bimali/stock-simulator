@@ -1,0 +1,750 @@
+{
+  "pages": [
+    {
+      "name": "desktop-first",
+      "range": "1\u201310 of 23 IPOs",
+      "page": "Page 1 of 3",
+      "symbols": [
+        "OP01",
+        "OP02",
+        "OP03",
+        "OP04",
+        "OP05",
+        "OP06",
+        "OP07",
+        "OP08",
+        "OP09",
+        "OP10"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "",
+      "overflow": false
+    },
+    {
+      "name": "desktop-middle",
+      "range": "11\u201320 of 23 IPOs",
+      "page": "Page 2 of 3",
+      "symbols": [
+        "OP11",
+        "OP12",
+        "OP13",
+        "OP14",
+        "OP15",
+        "OP16",
+        "OP17",
+        "OP18",
+        "OP19",
+        "OP20"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": false
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "desktop-last",
+      "range": "21\u201323 of 23 IPOs",
+      "page": "Page 3 of 3",
+      "symbols": [
+        "OP21",
+        "OP22",
+        "OP23"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": false
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": true
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "upcoming-first",
+      "range": "1\u201310 of 12 IPOs",
+      "page": "Page 1 of 2",
+      "symbols": [
+        "UP01",
+        "UP02",
+        "UP03",
+        "UP04",
+        "UP05",
+        "UP06",
+        "UP07",
+        "UP08",
+        "UP09",
+        "UP10"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "upcoming-last",
+      "range": "11\u201312 of 12 IPOs",
+      "page": "Page 2 of 2",
+      "symbols": [
+        "UP11",
+        "UP12"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": false
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": true
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "current-reset",
+      "range": "1\u201310 of 23 IPOs",
+      "page": "Page 1 of 3",
+      "symbols": [
+        "OP01",
+        "OP02",
+        "OP03",
+        "OP04",
+        "OP05",
+        "OP06",
+        "OP07",
+        "OP08",
+        "OP09",
+        "OP10"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "results-last",
+      "range": "11\u201313 of 13 IPOs",
+      "page": "Page 2 of 2",
+      "symbols": [
+        "AL11",
+        "CL01",
+        "CL02"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": false
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": true
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "before-poll-shrink",
+      "range": "21\u201323 of 23 IPOs",
+      "page": "Page 3 of 3",
+      "symbols": [
+        "OP21",
+        "OP22",
+        "OP23"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": false
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": true
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "after-poll-shrink",
+      "range": "1\u20137 of 7 IPOs",
+      "page": "Page 1 of 1",
+      "symbols": [
+        "OP01",
+        "OP02",
+        "OP03",
+        "OP04",
+        "OP05",
+        "OP06",
+        "OP07"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": true
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "after-poll-regrowth",
+      "range": "1\u201310 of 23 IPOs",
+      "page": "Page 1 of 3",
+      "symbols": [
+        "OP01",
+        "OP02",
+        "OP03",
+        "OP04",
+        "OP05",
+        "OP06",
+        "OP07",
+        "OP08",
+        "OP09",
+        "OP10"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "mobile-upcoming",
+      "range": "1\u201310 of 12 IPOs",
+      "page": "Page 1 of 2",
+      "symbols": [
+        "UP01",
+        "UP02",
+        "UP03",
+        "UP04",
+        "UP05",
+        "UP06",
+        "UP07",
+        "UP08",
+        "UP09",
+        "UP10"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "",
+      "overflow": false
+    },
+    {
+      "name": "mobile-320",
+      "range": "1\u201310 of 12 IPOs",
+      "page": "Page 1 of 2",
+      "symbols": [
+        "UP01",
+        "UP02",
+        "UP03",
+        "UP04",
+        "UP05",
+        "UP06",
+        "UP07",
+        "UP08",
+        "UP09",
+        "UP10"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "",
+      "overflow": false
+    },
+    {
+      "name": "exact-20-first",
+      "range": "1\u201310 of 20 IPOs",
+      "page": "Page 1 of 2",
+      "symbols": [
+        "OP01",
+        "OP02",
+        "OP03",
+        "OP04",
+        "OP05",
+        "OP06",
+        "OP07",
+        "OP08",
+        "OP09",
+        "OP10"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "",
+      "overflow": false
+    },
+    {
+      "name": "exact-20-last",
+      "range": "11\u201320 of 20 IPOs",
+      "page": "Page 2 of 2",
+      "symbols": [
+        "OP11",
+        "OP12",
+        "OP13",
+        "OP14",
+        "OP15",
+        "OP16",
+        "OP17",
+        "OP18",
+        "OP19",
+        "OP20"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": false
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": true
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "empty-poll",
+      "range": "0 IPOs",
+      "symbols": [],
+      "buttons": [],
+      "focus": "ipo-heading",
+      "overflow": false
+    },
+    {
+      "name": "empty-regrowth",
+      "range": "1\u201310 of 23 IPOs",
+      "page": "Page 1 of 3",
+      "symbols": [
+        "OP01",
+        "OP02",
+        "OP03",
+        "OP04",
+        "OP05",
+        "OP06",
+        "OP07",
+        "OP08",
+        "OP09",
+        "OP10"
+      ],
+      "buttons": [
+        {
+          "text": "\u2190 Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next \u2192",
+          "disabled": false
+        }
+      ],
+      "focus": "ipo-heading",
+      "overflow": false
+    }
+  ],
+  "requests": [
+    {
+      "p": "/api/market/settings",
+      "method": "GET"
+    },
+    {
+      "p": "/api/market/settings",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/auth/me",
+      "method": "GET"
+    },
+    {
+      "p": "/api/investor/ipos",
+      "method": "GET"
+    }
+  ],
+  "errors": []
+}

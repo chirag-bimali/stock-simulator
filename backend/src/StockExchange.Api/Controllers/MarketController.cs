@@ -21,7 +21,7 @@ public class MarketController : ControllerBase
     }
 
     [HttpGet("stocks")]
-    public async Task<List<StockView>> Stocks() => await _market.GetStocksAsync();
+    public async Task<List<StockQuoteView>> Stocks() => await _market.GetStocksAsync();
 
     [HttpGet("stocks/{id:int}")]
     public async Task<StockView> Stock(int id) => await _market.GetStockAsync(id);
@@ -31,8 +31,8 @@ public class MarketController : ControllerBase
 
     /// <summary>Candlestick candles for the price chart: 30-second candles by default.</summary>
     [HttpGet("stocks/{id:int}/candles")]
-    public async Task<List<CandleView>> Candles(int id, [FromQuery] int seconds = 30, [FromQuery] int count = 60)
-        => await _market.GetCandlesAsync(id, seconds, count);
+    public async Task<List<CandleView>> Candles(int id, [FromQuery] int seconds = 30, [FromQuery] int count = 60, [FromQuery] bool deep = false)
+        => await _market.GetCandlesAsync(id, seconds, count, deep);
 
     [HttpGet("stocks/{id:int}/orderbook")]
     public async Task<OrderBookView> OrderBook(int id) => await _market.GetOrderBookAsync(id);

@@ -21,6 +21,6 @@ public class Order
     /// <summary>Cash set aside while a buy order waits. Returned if the order is cancelled.</summary>
     public decimal ReservedCash { get; set; }
 
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime CreatedAt { get; set; } = BusinessClock.UtcNow;
     public DateTime? ClosedAt { get; set; }
 }
