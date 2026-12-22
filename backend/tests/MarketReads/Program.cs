@@ -53,6 +53,28 @@ try { await market.GetCandlesAsync(2, 60, 301); throw new Exception("Expected le
 catch (StockExchange.Application.AppProblem ex) when (ex.StatusCode == 400 && ex.Message == "Candle count must be between 1 and 300.") { }
 Console.WriteLine("PASS: invalid candle requests rejected");
 
+// Equal timestamps use ascending Id as a stable price-history tie-breaker.
+var cutoffTie = today.AddDays(-2).AddHours(8).AddMinutes(53);
+var lastTie = cutoffTie.AddMinutes(1).AddSeconds(15);
+var tiedPoints = new List<PricePoint>();
+for (var i = 0; i < 15; i++)
+    tiedPoints.Add(new PricePoint { StockId = 3, Price = 100m + i, RecordedAt = cutoffTie });
+for (var i = 0; i < 45; i++)
+    tiedPoints.Add(new PricePoint { StockId = 3, Price = 200m + i, RecordedAt = cutoffTie.AddSeconds(i + 1) });
+tiedPoints.Add(new PricePoint { StockId = 3, Price = 179627.56m, RecordedAt = lastTie });
+tiedPoints.Add(new PricePoint { StockId = 3, Price = 181734.29m, RecordedAt = lastTie });
+db.PricePoints.AddRange(tiedPoints);
+await db.SaveChangesAsync();
+db.ChangeTracker.Clear();
+var history = await market.GetPriceHistoryAsync(3);
+var expectedHistory = new List<(decimal Price, DateTime At)>();
+for (var i = 2; i < 15; i++) expectedHistory.Add((100m + i, cutoffTie));
+for (var i = 0; i < 45; i++) expectedHistory.Add((200m + i, cutoffTie.AddSeconds(i + 1)));
+expectedHistory.Add((179627.56m, lastTie));
+expectedHistory.Add((181734.29m, lastTie));
+Check(history.Count == 60 && history.Select(p => (p.Price, p.RecordedAt)).SequenceEqual(expectedHistory),
+    "stable price-history ordering for equal timestamps and a 60-point window");
+
 // More than 300 executed minute buckets, with deliberate gaps, verify deep opt-in.
 var deepCurrent = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60 * 60;
 var deepTrades = new List<Trade>();

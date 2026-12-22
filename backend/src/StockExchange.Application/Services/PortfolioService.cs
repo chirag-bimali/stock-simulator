@@ -45,7 +45,9 @@ public class PortfolioService
     /// <summary>The leaderboard: investors ranked by wallet plus share value.</summary>
     public async Task<List<LeaderboardRow>> GetLeaderboardAsync()
     {
-        var investors = await _db.Users.Where(u => u.Role == UserRole.Investor && !u.IsBot).ToListAsync();
+        var investors = await _db.Users
+            .Where(u => u.Role == UserRole.Investor && !u.IsBot)
+            .ToListAsync();
         var holdings = await _db.Holdings.ToListAsync();
         var stocks = await _db.Stocks.ToListAsync();
         var prices = stocks.ToDictionary(s => s.Id, s => s.CurrentPrice);

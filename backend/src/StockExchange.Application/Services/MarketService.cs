@@ -77,11 +77,13 @@ public class MarketService
         var points = await _db.PricePoints
             .Where(p => p.StockId == stockId)
             .OrderByDescending(p => p.RecordedAt)
+            .ThenByDescending(p => p.Id)
             .Take(take)
             .ToListAsync();
 
         return points
             .OrderBy(p => p.RecordedAt)
+            .ThenBy(p => p.Id)
             .Select(p => new PricePointView(p.Price, p.RecordedAt))
             .ToList();
     }

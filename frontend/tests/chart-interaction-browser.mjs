@@ -239,10 +239,12 @@ async function anchoredRetryScenario() {
     button('History').click(); await until(() => get('[role=switch]')); get('[role=switch]').click()
     await until(() => get('.mc-plot') && rects() === 72, 'synthetic chart')
     if (requests.length !== 1) throw Error(`Initially requested ${requests.length} history pages`)
+    window.failOlder = true // Pan itself can now request history; arm before navigating.
     for (let i = 0; i < 40; i++) { key('ArrowLeft', true); await sleep(5) }
+    // Cancel deferred pan before testing zoom-only retry anchoring.
+    key('ArrowRight', true); await sleep(20)
     const anchoredRead = read()
     if (!anchoredRead || rects() !== 72) throw Error('Could not pan to the oldest full synthetic window')
-    window.failOlder = true
     get('.mc-plot').dispatchEvent(new WheelEvent('wheel', { deltaY: 400, bubbles: true, cancelable: true }))
     await until(() => requests.length === 2, 'older history request while zoomed out')
     await until(() => get('.mc-warning') && button('Retry'), 'visible failed-history warning and Retry')
@@ -295,11 +297,12 @@ async function liveDeepScenario() {
     const raw = String(url)
     if (raw.includes('/demo-candles?')) {
       demoRequests.push(raw)
-      const now = Date.now()
+      // A publication must actually cover its aligned 300-bar fixture.
+      const now = Math.floor(Date.now() / 900000) * 900000
       return Response.json({
         source: 'Synthetic demo history', version: 'fixture',
-        startUtc: new Date(now - 86400000).toISOString(), endUtc: new Date(now).toISOString(),
-        listedAt: new Date(now - 86400000).toISOString(), nextBefore: null,
+        startUtc: new Date(now - 299 * 900000).toISOString(), endUtc: new Date(now + 900000).toISOString(),
+        listedAt: new Date(now - 299 * 900000).toISOString(), nextBefore: null,
         candles: Array.from({ length: 300 }, (_, i) => make(now - (299 - i) * 900000, 900000)),
       })
     }

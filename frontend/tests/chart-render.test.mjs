@@ -14,11 +14,13 @@ test('market chart exposes the approved ranges, styles and accessible controls w
   const html = renderToStaticMarkup(createElement(MarketChart, { stockId: 7, symbol: 'BANK', currencySymbol: 'Rs' }))
   for (const label of ['BANK','Rs','1m','5m','15m','30m','1H','4H','1D','Candles','Line','Area','OHLCV','Zoom in','Expand chart','Loading candles']) assert.ok(html.includes(label), label)
 })
-test('history is opt-in and its control precedes expand', async () => {
+test('history is opt-in and available for every stock symbol', async () => {
   const { MarketChart } = await load('MarketChart')
-  const html = renderToStaticMarkup(createElement(MarketChart, { stockId: 7, symbol: 'BANK', currencySymbol: 'Rs' }))
-  assert.match(html, />History<\/button>.*Expand chart/)
-  assert.doesNotMatch(html, /mc-history-caption/)
+  for (const symbol of ['BANK', 'HGEN']) {
+    const html = renderToStaticMarkup(createElement(MarketChart, { stockId: 7, symbol, currencySymbol: 'Rs' }))
+    assert.match(html, />History<\/button>.*Expand chart/, symbol)
+    assert.doesNotMatch(html, /mc-history-caption/, symbol)
+  }
 })
 test('chart heading uses the company name with symbol fallback', async () => {
   const { MarketChart } = await load('MarketChart')

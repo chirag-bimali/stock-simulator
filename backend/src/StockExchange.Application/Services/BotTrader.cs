@@ -35,13 +35,14 @@ public class BotTrader
         var bots = await _db.Users.Where(u => u.IsBot).ToListAsync();
         if (stocks.Count == 0 || bots.Count == 0) return;
 
+        var today = DateTime.UtcNow.Date;
+
         var maker = bots.FirstOrDefault(b => b.BotStyle == "MarketMaker");
         var momentum = bots.FirstOrDefault(b => b.BotStyle == "Momentum");
         var contrarian = bots.FirstOrDefault(b => b.BotStyle == "Contrarian");
         var noise = bots.FirstOrDefault(b => b.BotStyle == "Noise");
 
         // A new day starts: today's first price becomes the "previous close".
-        var today = DateTime.UtcNow.Date;
         foreach (var stock in stocks.Where(s => s.LastTickedDate < today))
         {
             stock.PreviousClose = stock.CurrentPrice;
@@ -78,6 +79,7 @@ public class BotTrader
         var recent = await _db.PricePoints
             .Where(p => p.StockId == stock.Id)
             .OrderByDescending(p => p.RecordedAt)
+            .ThenByDescending(p => p.Id)
             .Take(20)
             .Select(p => p.Price)
             .ToListAsync();
