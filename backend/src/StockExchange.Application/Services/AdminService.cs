@@ -55,7 +55,6 @@ public class AdminService
     public async Task<List<UserView>> GetUsersAsync()
     {
         return await _db.Users
-            .ExcludeReservedUsers()
             .OrderBy(u => u.Id)
             .Select(u => new UserView(u.Id, u.FullName, u.Email, u.Role.ToString(), u.WalletBalance, u.JoinedAt, u.IsBot))
             .ToListAsync();
@@ -65,9 +64,6 @@ public class AdminService
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppProblem("User not found.", 404);
-
-        if (HgenPilotPolicy.IsReservedEmail(user.Email))
-            throw new AppProblem("HGEN pilot accounts are read-only and their role cannot be changed.");
 
         if (!Enum.TryParse<UserRole>(request.Role, true, out var role))
             throw new AppProblem("Role must be Admin, Officer or Investor.");
@@ -83,33 +79,23 @@ public class AdminService
     public async Task<DashboardStats> GetStatsAsync()
     {
         var today = DateTime.UtcNow.Date;
-        // Only simulation-only fills (both sides imported pilot accounts) are hidden.
-        // A real user's fill against a pilot account stays in the live metrics.
-        var tradesToday = await _db.Trades
-            .Where(t => t.TradedAt >= today)
-            .Where(t => !(
-                _db.Users.ReservedUsers().Any(u => u.Id == t.BuyerId) &&
-                _db.Users.ReservedUsers().Any(u => u.Id == t.SellerId)))
-            .ToListAsync();
+        var tradesToday = await _db.Trades.Where(t => t.TradedAt >= today).ToListAsync();
 
         return new DashboardStats(
-            await _db.Users.ExcludeReservedUsers().CountAsync(u => !u.IsBot),
-            await _db.Users.ExcludeReservedUsers().CountAsync(u => u.Role == UserRole.Investor && !u.IsBot),
+            await _db.Users.CountAsync(u => !u.IsBot),
+            await _db.Users.CountAsync(u => u.Role == UserRole.Investor && !u.IsBot),
             await _db.Stocks.CountAsync(s => s.IsActive),
             await _db.Ipos.CountAsync(i => i.Status == IpoStatus.Open),
             tradesToday.Count,
             tradesToday.Count,
             tradesToday.Sum(t => t.TotalValue),
-            await _db.Orders.CountAsync(o => (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled) &&
-                !_db.Users.ReservedUsers().Any(u => u.Id == o.UserId)));
+            await _db.Orders.CountAsync(o => o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled));
     }
 
     /// <summary>Every order in the market, newest first, for the admin dashboard.</summary>
     public async Task<List<OrderView>> GetAllOrdersAsync()
     {
-        var orders = await _db.Orders
-            .Where(o => !_db.Users.ReservedUsers().Any(u => u.Id == o.UserId))
-            .OrderByDescending(o => o.CreatedAt).Take(200).ToListAsync();
+        var orders = await _db.Orders.OrderByDescending(o => o.CreatedAt).Take(200).ToListAsync();
         var symbols = (await _db.Stocks.ToListAsync()).ToDictionary(s => s.Id, s => s.Symbol);
         return orders.Select(o => TradingService.ToView(o, symbols.GetValueOrDefault(o.StockId, ""))).ToList();
     }
@@ -117,11 +103,7 @@ public class AdminService
     /// <summary>Every trade in the market, newest first, for the admin dashboard.</summary>
     public async Task<List<TradeView>> GetAllTradesAsync()
     {
-        var trades = await _db.Trades
-            .Where(t => !(
-                _db.Users.ReservedUsers().Any(u => u.Id == t.BuyerId) &&
-                _db.Users.ReservedUsers().Any(u => u.Id == t.SellerId)))
-            .OrderByDescending(t => t.TradedAt).Take(200).ToListAsync();
+        var trades = await _db.Trades.OrderByDescending(t => t.TradedAt).Take(200).ToListAsync();
         var symbols = (await _db.Stocks.ToListAsync()).ToDictionary(s => s.Id, s => s.Symbol);
         var names = (await _db.Users.ToListAsync()).ToDictionary(u => u.Id, u => u.FullName);
         return trades.Select(t => new TradeView(t.Id, t.StockId, symbols.GetValueOrDefault(t.StockId, ""),

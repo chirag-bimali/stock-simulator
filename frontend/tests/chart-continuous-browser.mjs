@@ -164,17 +164,11 @@ async function faultScenario(mode) {
       }
       if(mode==='source')get('[role=switch]').click()
       if(mode==='stock')window.mountChart({stockId:3,symbol:'NEXT'})
-      if(mode==='HGEN')window.mountChart({stockId:3,symbol:' hgen '})
       await until(()=>heldSignal.aborted,'superseded request abort')
       await until(()=>get('.mc-plot')&&!get('.mc-history-loading'),'replacement session')
       const pinned=read(),n=requests.length
       release();await sleep(100)
       if(read()!==pinned||get('.mc-warning')||requests.length!==n)throw Error(`Stale ${mode} result mutated replacement chart`)
-      if(mode==='HGEN'){
-        if(button('History'))throw Error('HGEN offered synthetic control')
-        get('button[aria-label="Zoom out"]').click();await sleep(100)
-        if(requests.length!==2)throw Error('HGEN requested synthetic data')
-      }
       if(mode==='source'&&get('.mc-history-caption'))throw Error('Synthetic caption survived live switch')
       if(mode==='date'){
         key('ArrowLeft');await sleep(20)
@@ -373,7 +367,7 @@ try {
   const {stdout}=await promisify(execFile)(process.env.CHROME_BIN||'chromium',['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',`--user-data-dir=${dir}/profile`,'--virtual-time-budget=15000','--dump-dom',pathToFileURL(file).href],{maxBuffer:2e6,timeout:60000})
   assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1],'pass',stdout.match(/<body[^>]*>/)?.[0])
   console.log(`continuous: 72-bar pan/delay, pointer drag, loaded-only navigation, >5-page travel/reverse at 72 and 1200 bars (${stdout.match(/data-requests="(\d+)"/)?.[1]} bounded queries), warmup and manual scale passed`)
-  for(const mode of ['503','timeout','nonprogress','publication','reversal','interval','date','source','stock','HGEN','boundary']) {
+  for(const mode of ['503','timeout','nonprogress','publication','reversal','interval','date','source','stock','boundary']) {
     const faultFile=join(dir,`${mode}.html`)
     await writeFile(faultFile,`<!doctype html><style>body{margin:0}main{width:780px;height:480px}${css}</style><main></main><script src="chart.js"></script><script>(${mode==='boundary'?boundaryScenario:faultScenario})(${JSON.stringify(mode)})</script>`)
     const fault=await promisify(execFile)(process.env.CHROME_BIN||'chromium',['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',`--user-data-dir=${dir}/profile-${mode}`,'--virtual-time-budget=30000','--dump-dom',pathToFileURL(faultFile).href],{maxBuffer:2e6,timeout:60000})

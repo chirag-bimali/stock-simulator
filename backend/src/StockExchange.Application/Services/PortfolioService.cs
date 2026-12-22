@@ -46,7 +46,6 @@ public class PortfolioService
     public async Task<List<LeaderboardRow>> GetLeaderboardAsync()
     {
         var investors = await _db.Users
-            .ExcludeReservedUsers()
             .Where(u => u.Role == UserRole.Investor && !u.IsBot)
             .ToListAsync();
         var holdings = await _db.Holdings.ToListAsync();

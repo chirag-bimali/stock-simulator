@@ -31,27 +31,11 @@ public class BotTrader
     /// <summary>One round of bot activity. Runs every few seconds in the background.</summary>
     public async Task RunRoundAsync()
     {
-        var activeStocks = await _db.Stocks.Where(s => s.IsActive).ToListAsync();
+        var stocks = await _db.Stocks.Where(s => s.IsActive).ToListAsync();
+        var bots = await _db.Users.Where(u => u.IsBot).ToListAsync();
+        if (stocks.Count == 0 || bots.Count == 0) return;
+
         var today = DateTime.UtcNow.Date;
-
-        // Imported HGEN history is executed-only; bots never quote or trade it, but its daily
-        // UTC previous-close rollover must still happen even when no bots are active.
-        var hgenRolledOver = false;
-        foreach (var stock in activeStocks.Where(s =>
-                     HgenPilotPolicy.IsHgenSymbol(s.Symbol) && s.LastTickedDate < today))
-        {
-            stock.PreviousClose = stock.CurrentPrice;
-            stock.LastTickedDate = today;
-            hgenRolledOver = true;
-        }
-
-        var stocks = activeStocks.Where(s => !HgenPilotPolicy.IsHgenSymbol(s.Symbol)).ToList();
-        var bots = await _db.Users.ExcludeReservedUsers().Where(u => u.IsBot).ToListAsync();
-        if (stocks.Count == 0 || bots.Count == 0)
-        {
-            if (hgenRolledOver) await _db.SaveChangesAsync();
-            return;
-        }
 
         var maker = bots.FirstOrDefault(b => b.BotStyle == "MarketMaker");
         var momentum = bots.FirstOrDefault(b => b.BotStyle == "Momentum");
@@ -216,9 +200,7 @@ public static class BotHoldings
 {
     public static async Task GiveBotsSharesAsync(IAppDatabase db, Stock stock)
     {
-        if (HgenPilotPolicy.IsHgenSymbol(stock.Symbol)) return;
-
-        var bots = await db.Users.ExcludeReservedUsers().Where(u => u.IsBot).ToListAsync();
+        var bots = await db.Users.Where(u => u.IsBot).ToListAsync();
         if (bots.Count == 0) return;
 
         // About 5% of the company's shares, split between the bots, with sensible limits.

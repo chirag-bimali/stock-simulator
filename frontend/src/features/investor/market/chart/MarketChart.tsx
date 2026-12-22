@@ -4,7 +4,7 @@ import type { Candle } from '../../../../shared/ui/CandleChart'
 import { candleFeed, type CandleState } from './feed'
 import { indicators } from './indicators'
 import { HistoryControl } from './HistoryControl'
-import { allowsSyntheticHistory, nptDay, syntheticHistoryRequested, warmup } from './history'
+import { nptDay, warmup } from './history'
 import { useHistoryPage } from './useHistoryPage'
 import { Plot, type Studies, type Style } from './Plot'
 import { MAX_PRICE_SCALE, MIN_PRICE_SCALE, stepPriceScale } from './priceScale'
@@ -43,7 +43,7 @@ function ChartSession({ stockId, symbol, companyName, currencySymbol, seconds, s
   const [priceScale, setPriceScale] = useState<number | null>(null)
   const [selected, select] = useState<string | null>(null)
   const dialog = useRef<HTMLDialogElement>(null), expandButton = useRef<HTMLButtonElement>(null)
-  const syntheticAllowed = allowsSyntheticHistory(symbol), showSynthetic = syntheticHistoryRequested(synthetic, symbol)
+  const showSynthetic = synthetic
   const sessionKey = `${stockId}:${symbol}:${seconds}:${showSynthetic}`
   const [liveSession, setLiveSession] = useState<LiveSession>(() => freshLive(''))
   const live = liveSession.key === sessionKey ? liveSession : freshLive(sessionKey)
@@ -61,7 +61,7 @@ function ChartSession({ stockId, symbol, companyName, currencySymbol, seconds, s
     }, live.budget)
   }, [live.attempt, live.budget, seconds, sessionKey, showSynthetic, stockId])
   const visibleCount = Math.max(1, Math.round(count))
-  const history = useHistoryPage(stockId, symbol, seconds, showSynthetic, before, visibleCount)
+  const history = useHistoryPage(stockId, seconds, showSynthetic, before, visibleCount)
   const page = showSynthetic ? history.page : null, candles = showSynthetic ? page?.candles ?? null : state.candles
   function navigate(cursor: string | null) { history.clear(); setBefore(cursor); setAnchor(null); select(null) }
   useEffect(() => { if (expanded) dialog.current?.showModal() }, [expanded])
@@ -113,10 +113,9 @@ function ChartSession({ stockId, symbol, companyName, currencySymbol, seconds, s
   }
   const content = <section className="market-chart" aria-label={`${symbol} market chart`}>
     <div className="mc-head"><div><small>Market chart <i>/</i> {currencySymbol}</small><h2>{companyName?.trim() || symbol}</h2></div>
-      {syntheticAllowed && <HistoryControl enabled={showSynthetic} page={page} jump={navigate} toggle={() => {
-        if (!syntheticAllowed) return
+      <HistoryControl enabled={showSynthetic} page={page} jump={navigate} toggle={() => {
         navigate(null); setCount(72); setState({ candles: null, error: false }); setSynthetic(!synthetic)
-      }}/>}
+      }}/>
       <button type="button" ref={expandButton} aria-label={expanded ? 'Restore chart' : 'Expand chart'} onClick={() => expanded ? restore() : setExpanded(true)}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d={expanded ? 'M1 5h4V1m6 0v4h4M1 11h4v4m6 0v-4h4' : 'M2 6V2h4m4 0h4v4M2 10v4h4m4 0h4v-4'}/></svg></button></div>
     <div className="mc-tools" role="group" aria-label="Candle interval and chart style">
       {Object.entries(frames).map(([label, value]) => <button key={label} type="button" aria-pressed={seconds === value} onClick={() => setSeconds(value)}>{label}</button>)}

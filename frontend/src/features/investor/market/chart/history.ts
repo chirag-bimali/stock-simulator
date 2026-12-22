@@ -9,19 +9,6 @@ const dayMs = 86_400_000, nptOffset = 345 * 60_000
 export const MAX_WARMUP = 60
 export const MAX_HISTORY_CANDLES = 1500
 export const HISTORY_EDGE_MARGIN = 24
-export const EXECUTED_ONLY_SYMBOLS = new Set(['HGEN'])
-export function isExecutedTradesOnly(symbol: string) {
-  return EXECUTED_ONLY_SYMBOLS.has(String(symbol ?? '').trim().toUpperCase())
-}
-export function allowsSyntheticHistory(symbol: string) {
-  return !isExecutedTradesOnly(symbol)
-}
-export function syntheticHistoryRequested(enabled: boolean, symbol: string) {
-  return enabled && allowsSyntheticHistory(symbol)
-}
-export function syntheticHistoryPath(stockId: number, symbol: string, query: URLSearchParams) {
-  return allowsSyntheticHistory(symbol) ? `/market/stocks/${stockId}/demo-candles?${query}` : null
-}
 export const nptDay = (ms: number) => new Date(ms + nptOffset).toISOString().slice(0, 10)
 export function beforeEndOfDay(date: string, endUtc: string) {
   return new Date(Math.min(Date.parse(`${date}T00:00:00+05:45`) + dayMs, Date.parse(endUtc))).toISOString()
