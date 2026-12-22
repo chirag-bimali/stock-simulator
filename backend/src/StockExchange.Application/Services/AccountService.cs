@@ -24,6 +24,8 @@ public class AccountService
     {
         var fullName = Input.RequiredText(request.FullName, "Full name");
         var email = Input.RequiredText(request.Email, "Email").ToLowerInvariant();
+        if (HgenPilotPolicy.IsReservedEmail(email) && !HgenPilotPolicy.IsPilotRegistrationScope)
+            throw new AppProblem("This email address is reserved for HGEN pilot history.");
         var password = Input.RequiredText(request.Password, "Password");
         if (password.Length < 6)
             throw new AppProblem("Password must be at least 6 characters long.");
@@ -62,6 +64,10 @@ public class AccountService
     public async Task<LoginResult> LoginAsync(LoginRequest request)
     {
         var email = (request.Email ?? "").Trim().ToLowerInvariant();
+        // Imported pilot accounts never log in; reject before any password hash work.
+        if (HgenPilotPolicy.IsReservedEmail(email))
+            throw new AppProblem("Email or password is incorrect.", 401);
+
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
         if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password ?? "", user.PasswordHash))
             throw new AppProblem("Email or password is incorrect.", 401);
