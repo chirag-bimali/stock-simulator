@@ -61,20 +61,21 @@ function ChartSession({ stockId, symbol, companyName, currencySymbol, seconds, s
     }, live.budget)
   }, [live.attempt, live.budget, seconds, sessionKey, showSynthetic, stockId])
   const visibleCount = Math.max(1, Math.round(count))
-  const history = useHistoryPage(stockId, symbol, seconds, showSynthetic, before, visibleCount, anchor)
+  const history = useHistoryPage(stockId, symbol, seconds, showSynthetic, before, visibleCount)
   const page = showSynthetic ? history.page : null, candles = showSynthetic ? page?.candles ?? null : state.candles
-  function navigate(cursor: string | null) { setBefore(cursor); setAnchor(null); select(null) }
+  function navigate(cursor: string | null) { history.clear(); setBefore(cursor); setAnchor(null); select(null) }
   useEffect(() => { if (expanded) dialog.current?.showModal() }, [expanded])
   const rows = useMemo(() => {
     if (!candles) return []
     const all = indicators(candles.map(r => r.close))
     return candles.map((row,i) => ({ ...row, ...all[i] })).slice(warmup(page))
   }, [candles, page])
-  const end = pinnedWindowEnd(rows, anchor)
+  const viewAnchor = showSynthetic ? history.anchor : anchor
+  const end = pinnedWindowEnd(rows, viewAnchor)
   const visible = rows.slice(Math.max(0, end-visibleCount), end)
   const first = visible.at(0)?.startedAt, last = visible.at(-1)?.startedAt
   const step = seconds * 1000
-  const older = page && first && (page.nextBefore || Date.parse(first) > Math.floor(Date.parse(page.startUtc)/step)*step)
+  const older = page && first && Date.parse(first) > Math.floor(Date.parse(page.startUtc)/step)*step
   const newer = page && last && Date.parse(last) + step < Date.parse(page.endUtc)
   const index = visible.findIndex(r => r.startedAt === selected)
   const maxCount = showSynthetic
@@ -93,6 +94,11 @@ function ChartSession({ stockId, symbol, companyName, currencySymbol, seconds, s
       return { ...base, attempt: base.attempt + 1 }
     })
   }
+  function pan(steps: number) {
+    if (showSynthetic) history.pan(steps)
+    else setAnchor(panAnchor(rows, end, visibleCount, steps))
+    select(null)
+  }
   const zoom = useCallback((factor: number) => {
     setCount(n => clampCandleCount(n * factor, maxCount)); select(null)
     if (!showSynthetic && factor > 1) {
@@ -109,20 +115,22 @@ function ChartSession({ stockId, symbol, companyName, currencySymbol, seconds, s
     <div className="mc-head"><div><small>Market chart <i>/</i> {currencySymbol}</small><h2>{companyName?.trim() || symbol}</h2></div>
       {syntheticAllowed && <HistoryControl enabled={showSynthetic} page={page} jump={navigate} toggle={() => {
         if (!syntheticAllowed) return
-        navigate(null); history.clear(); setCount(72); setState({ candles: null, error: false }); setSynthetic(!synthetic)
+        navigate(null); setCount(72); setState({ candles: null, error: false }); setSynthetic(!synthetic)
       }}/>}
       <button type="button" ref={expandButton} aria-label={expanded ? 'Restore chart' : 'Expand chart'} onClick={() => expanded ? restore() : setExpanded(true)}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d={expanded ? 'M1 5h4V1m6 0v4h4M1 11h4v4m6 0v-4h4' : 'M2 6V2h4m4 0h4v4M2 10v4h4m4 0h4v-4'}/></svg></button></div>
     <div className="mc-tools" role="group" aria-label="Candle interval and chart style">
       {Object.entries(frames).map(([label, value]) => <button key={label} type="button" aria-pressed={seconds === value} onClick={() => setSeconds(value)}>{label}</button>)}
       <select aria-label="Chart style" value={style} onChange={e => setStyle(e.target.value as Style)}>{['Candles','Line','Area','OHLCV'].map(name => <option key={name}>{name}</option>)}</select></div>
     {showSynthetic && <div className="mc-history-caption"><span><b>Synthetic history</b>{last && ` · ${nptDay(Date.parse(last))} NPT`}
-      {first && page && Date.parse(first) < Date.parse(page.listedAt) && <small>Pre-listing · simulated, not executed trades</small>}</span>
-      <button type="button" disabled={!older} onClick={() => navigate(first!)}>Older</button>
-      <button type="button" disabled={!newer} onClick={() => navigate(new Date(Math.min(Date.parse(page!.endUtc), Date.parse(last!)+(visibleCount+1)*step)).toISOString())}>Newer</button></div>}
+      {first && page && Date.parse(first) < Date.parse(page.listedAt) && <small>Pre-listing · simulated, not executed trades</small>}
+      {page && visible.length > 0 && <small role="status" style={{ minHeight: '1.4em' }}><span className="mc-history-boundary">{!older ? 'Start of published history' : !newer ? 'End of published history' : ''}</span>
+        {history.loading && <span className="mc-history-loading">{history.loading === 'initial' ? '' : `Loading ${history.loading} synthetic history…`}</span>}</small>}</span>
+      <button type="button" disabled={!older} onClick={() => pan(-visibleCount)}>Older</button>
+      <button type="button" disabled={!newer} onClick={() => pan(visibleCount)}>Newer</button></div>}
     {!showSynthetic && state.error && <p className="mc-warning" role="status">{state.candles === null ? 'Could not load candles.' : 'Showing last received candles.'} Retrying… <button type="button" aria-label="Retry loading candles" onClick={retryLive}>Retry</button></p>}
-    {showSynthetic && visible.length > 0 && history.olderError && <p className="mc-warning" role="status">{history.olderError.message} <button type="button" aria-label="Retry loading older history" onClick={history.retryOlder}>Retry</button></p>}
+    {showSynthetic && visible.length > 0 && history.failure && <p className="mc-warning" role="status">{history.failure.message} <button type="button" aria-label={history.failure.publicationChanged ? 'Reload synthetic history' : `Retry loading ${history.failure.direction} history`} onClick={history.failure.publicationChanged ? history.reload : history.retry}>{history.failure.publicationChanged ? 'Reload history' : 'Retry'}</button></p>}
     {visible.length ? <Plot rows={visible} index={index < 0 ? null : index} inspect={i => select(i === null ? null : visible[i].startedAt)} daily={seconds >= 14400} {...{style, studies, zoom, priceScale, onPriceScale: setPriceScale}}
-      pan={steps => { setAnchor(panAnchor(rows, end, visibleCount, steps)); select(null) }}/>
+      pan={pan}/>
       : <div className="mc-empty" role="status">{showSynthetic ? history.error ? <>{history.error} <button type="button" onClick={history.retry}>Retry</button></> : page ? 'No synthetic candles for this date.' : 'Loading synthetic history…' : state.candles === null ? state.error ? null : 'Loading candles…' : 'No candles for this interval.'}</div>}
     <div className="mc-footer" role="group" aria-label="Chart indicators and zoom">
       <div className="mc-group mc-studies" role="group" aria-label="Indicators">

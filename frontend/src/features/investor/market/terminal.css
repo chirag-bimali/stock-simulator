@@ -28,7 +28,8 @@
 .mt-metrics{border-left:1px solid var(--edge);gap:24px;padding-left:22px }
 .mt-quote>.mt-tag{margin-left:auto}
 .mt-grid{display:grid;grid-template-columns:minmax(178px,20fr) minmax(0,56fr) minmax(236px,23fr);gap:10px }
-.mt-chart-host{height:clamp(455px,54vh,600px);min-width:0 }
+.mt-chart-host{display:flex;min-height:clamp(455px,54vh,600px);min-width:0 }
+.mt-chart-host>.market-chart{height:auto;flex:1 }
 .mt-panel,.mt-dialog{background:var(--panel);border:1px solid var(--edge);border-radius:10px;min-width:0 }
 .mt-heading,.mt-pair,.mt-footer,.mt-spread{justify-content:space-between }
 .mt-heading{padding:8px 16px;min-height:48px;border-bottom:1px solid var(--edge);gap:6px }
@@ -107,7 +108,7 @@
 .mt-last{text-align:right }
 .mt-last strong{font-size:22px }
 .mt-grid{grid-template-columns:minmax(0,1fr);gap:8px }
-.mt-chart-host{grid-row:1;height:clamp(340px,47vh,435px) }
+.mt-chart-host{grid-row:1;min-height:clamp(340px,47vh,435px) }
 .mt-book{max-height:420px }
 .mt-book .mt-heading{justify-content:space-between }
 .mt-fold{display:block }
