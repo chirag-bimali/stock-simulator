@@ -129,7 +129,6 @@ export default function InvestorShell() {
             ))}
           </nav>
           <div className="inv-utilities">
-            <span className="inv-badge">Simulator</span>
             <a href="/investor/wallet" className="inv-balance mt-wallet" aria-label="Virtual balance and wallet" onClick={(event) => followHeaderLink(event, '/investor/wallet')}>
               <small>Virtual balance{stale && ' · stale'}</small>
               <b>{balance === null ? '—' : money(balance, currency.symbol)}</b>
