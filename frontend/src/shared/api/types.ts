@@ -103,10 +103,31 @@ export interface Wallet {
   deposits: Deposit[]
 }
 
-/** The signed eSewa ePay v2 form: where to post it and the fields to send. */
-export interface EsewaPaymentForm {
+/** The official eSewa ePay sandbox form; keys are signed server-side. */
+export interface SandboxPaymentForm {
+  attemptId: number
   formUrl: string
   fields: Record<string, string>
+}
+
+export interface SandboxPaymentRedirect { attemptId: number; paymentUrl: string }
+export interface PaymentProviderOption { provider: string; enabled: boolean; message: string }
+export interface PaymentProviders { providers: PaymentProviderOption[] }
+export interface PaymentAttempt {
+  id: number
+  provider: string
+  amount: number
+  status: string
+  createdAt: string
+  lastCheckedAt: string | null
+  statusChecksRemaining: number
+}
+export interface PaymentCheckResult {
+  attemptId: number
+  provider: string
+  amount: number
+  status: string
+  message: string
 }
 
 export interface Ipo {

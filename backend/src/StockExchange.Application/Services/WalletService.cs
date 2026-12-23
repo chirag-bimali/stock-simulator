@@ -6,7 +6,7 @@ using StockExchange.Domain.Enums;
 
 namespace StockExchange.Application.Services;
 
-/// <summary>Wallet top-ups through fake eSewa or fake bank transfer, plus the cash ledger.</summary>
+/// <summary>Mock bank deposits, provider settlements, and the investor's cash ledger.</summary>
 public class WalletService
 {
     private readonly IAppDatabase _db;
@@ -16,89 +16,134 @@ public class WalletService
         _db = db;
     }
 
+    /// <summary>The generic immediate-credit route is intentionally limited to the mock bank option.</summary>
     public async Task<DepositView> DepositAsync(int userId, DepositRequest request)
     {
         var amount = Input.PositiveAmount(request.Amount, "Amount");
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
-                   ?? throw new AppProblem("User not found.", 404);
-
         var method = ParseMethod(request.Method);
-
         var now = BusinessClock.UtcNow;
-        var reference = $"DEP-{now:yyyyMMddHHmmssfff}-{user.Id}";
-        user.WalletBalance += amount;
+        var reference = $"DEP-{Guid.NewGuid():N}";
+        Deposit? deposit = null;
 
-        var deposit = new Deposit
+        await _db.InTransactionAsync(async () =>
         {
-            UserId = userId,
-            Amount = amount,
-            Method = method,
-            Status = DepositStatus.Completed,
-            ReferenceId = reference,
-            MadeAt = now
-        };
-        _db.Deposits.Add(deposit);
-
-        _db.LedgerEntries.Add(new LedgerEntry
-        {
-            UserId = userId,
-            Type = "Deposit",
-            Description = $"Added {amount:N2} via {MethodName(method)}",
-            Amount = amount,
-            BalanceAfter = user.WalletBalance,
-            ReferenceId = reference,
-            HappenedAt = deposit.MadeAt
+            await _db.LockWalletAsync(userId);
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
+                       ?? throw new AppProblem("User not found.", 404);
+            user.WalletBalance += amount;
+            deposit = new Deposit
+            {
+                UserId = userId,
+                Amount = amount,
+                Method = method,
+                Status = DepositStatus.Completed,
+                ReferenceId = reference,
+                MadeAt = now
+            };
+            _db.Deposits.Add(deposit);
+            _db.LedgerEntries.Add(new LedgerEntry
+            {
+                UserId = userId,
+                Type = "Deposit",
+                Description = $"Added {amount:N2} via mock bank transfer",
+                Amount = amount,
+                BalanceAfter = user.WalletBalance,
+                ReferenceId = reference,
+                HappenedAt = now
+            });
+            await _db.SaveChangesAsync();
+            return true;
         });
 
-        await _db.SaveChangesAsync();
-
-        return new DepositView(deposit.Id, deposit.Amount, deposit.Method.ToString(), deposit.Status.ToString(),
-            deposit.ReferenceId, deposit.MadeAt);
+        return ToDepositView(deposit!);
     }
 
     /// <summary>
-    /// Adds money after an eSewa ePay v2 payment was verified.
-    /// The transaction id is used as the receipt number, and the same payment is never added twice.
+    /// Adds one provider-verified sandbox payment. The row locks and unique settlement indexes make
+    /// wallet, deposit, ledger and attempt updates one atomic, idempotent database transaction.
     /// </summary>
-    public async Task<DepositView?> CreditEsewaAsync(int userId, decimal amount, string transactionUuid, string transactionCode)
+    public async Task<PaymentAttempt> CreditProviderPaymentAsync(int paymentAttemptId, string providerTransactionId)
     {
-        // Already credited? Then do nothing (eSewa can send the same callback twice).
-        if (await _db.LedgerEntries.AnyAsync(e => e.ReferenceId == transactionUuid))
-            return null;
+        if (string.IsNullOrWhiteSpace(providerTransactionId))
+            throw new AppProblem("The provider receipt is missing.", 400);
 
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
-                   ?? throw new AppProblem("User not found.", 404);
+        var userId = await _db.PaymentAttempts.Where(a => a.Id == paymentAttemptId)
+            .Select(a => (int?)a.UserId).SingleOrDefaultAsync()
+            ?? throw new AppProblem("Payment attempt not found.", 404);
+        PaymentAttempt? settled = null;
 
-        user.WalletBalance += amount;
-
-        var now = BusinessClock.UtcNow;
-        var deposit = new Deposit
+        await _db.InTransactionAsync(async () =>
         {
-            UserId = userId,
-            Amount = amount,
-            Method = PaymentMethod.ESewa,
-            Status = DepositStatus.Completed,
-            ReferenceId = transactionUuid,
-            MadeAt = now
-        };
-        _db.Deposits.Add(deposit);
+            // Serialize different credits to this wallet, then serialize callbacks for this attempt.
+            await _db.LockWalletAsync(userId);
+            await _db.LockPaymentAttemptAsync(paymentAttemptId);
+            var attempt = await _db.PaymentAttempts.SingleOrDefaultAsync(a => a.Id == paymentAttemptId)
+                          ?? throw new AppProblem("Payment attempt not found.", 404);
+            if (attempt.UserId != userId)
+                throw new AppProblem("Payment attempt owner changed.", 409);
+            if (attempt.Status == PaymentAttemptStatus.Completed)
+            {
+                settled = attempt;
+                return true;
+            }
+            if (attempt.Status != PaymentAttemptStatus.Pending)
+                throw new AppProblem("This payment attempt is no longer pending.", 409);
 
-        _db.LedgerEntries.Add(new LedgerEntry
-        {
-            UserId = userId,
-            Type = "Deposit",
-            Description = $"Added {amount:N2} via eSewa (code {transactionCode})",
-            Amount = amount,
-            BalanceAfter = user.WalletBalance,
-            ReferenceId = transactionUuid,
-            HappenedAt = deposit.MadeAt
+            var user = await _db.Users.SingleOrDefaultAsync(u => u.Id == userId)
+                       ?? throw new AppProblem("User not found.", 404);
+            var amount = attempt.AmountPaisa / 100m;
+            var method = attempt.Provider == PaymentProvider.ESewa ? PaymentMethod.ESewaSandbox : PaymentMethod.Khalti;
+            var now = BusinessClock.UtcNow;
+            var reference = $"{attempt.Provider}-{providerTransactionId}";
+            user.WalletBalance += amount;
+            attempt.Status = PaymentAttemptStatus.Completed;
+            attempt.ProviderTransactionId = providerTransactionId;
+            attempt.UpdatedAt = now;
+            _db.PaymentSettlements.Add(new PaymentSettlement
+            {
+                PaymentAttemptId = attempt.Id,
+                UserId = userId,
+                Provider = attempt.Provider,
+                ProviderTransactionId = providerTransactionId,
+                SettledAt = now
+            });
+            _db.Deposits.Add(new Deposit
+            {
+                UserId = userId,
+                Amount = amount,
+                Method = method,
+                Status = DepositStatus.Completed,
+                ReferenceId = reference,
+                MadeAt = now
+            });
+            _db.LedgerEntries.Add(new LedgerEntry
+            {
+                UserId = userId,
+                Type = "Deposit",
+                Description = $"Added {amount:N2} via {ProviderName(attempt.Provider)} sandbox",
+                Amount = amount,
+                BalanceAfter = user.WalletBalance,
+                ReferenceId = reference,
+                HappenedAt = now
+            });
+            await _db.SaveChangesAsync();
+            settled = attempt;
+            return true;
         });
 
-        await _db.SaveChangesAsync();
-
-        return new DepositView(deposit.Id, deposit.Amount, deposit.Method.ToString(), deposit.Status.ToString(),
-            deposit.ReferenceId, deposit.MadeAt);
+        return settled!;
     }
+
+    public async Task<PaymentAttempt?> GetPaymentAttemptAsync(int userId, int paymentAttemptId) =>
+        await _db.PaymentAttempts.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == paymentAttemptId && a.UserId == userId);
+
+    public async Task<List<PaymentAttempt>> GetOpenPaymentAttemptsAsync(int userId) =>
+        await _db.PaymentAttempts.AsNoTracking()
+            .Where(a => a.UserId == userId && a.Status != PaymentAttemptStatus.Completed)
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(20)
+            .ToListAsync();
 
     public async Task<WalletView> GetWalletAsync(int userId)
     {
@@ -124,17 +169,19 @@ public class WalletService
             .ToListAsync();
     }
 
+    public static PaymentAttemptView ToAttemptView(PaymentAttempt attempt, int maxStatusChecks) =>
+        new(attempt.Id, ProviderName(attempt.Provider), attempt.AmountPaisa / 100m, attempt.Status.ToString(),
+            attempt.CreatedAt, attempt.LastCheckedAt, Math.Max(0, maxStatusChecks - attempt.StatusCheckCount));
+
     private static PaymentMethod ParseMethod(string? text)
     {
         if (string.Equals(text, "BankTransfer", StringComparison.OrdinalIgnoreCase))
             return PaymentMethod.BankTransfer;
-        if (string.Equals(text, "ESewa", StringComparison.OrdinalIgnoreCase) || string.Equals(text, "eSewa", StringComparison.OrdinalIgnoreCase))
-            return PaymentMethod.ESewa;
-        throw new AppProblem("Please choose either eSewa or bank transfer.");
+        throw new AppProblem("Only mock bank transfer can be completed through this route. Use a provider checkout for eSewa or Khalti.");
     }
 
-    private static string MethodName(PaymentMethod method) =>
-        method == PaymentMethod.ESewa ? "eSewa" : "bank transfer";
+    private static string ProviderName(PaymentProvider provider) =>
+        provider == PaymentProvider.ESewa ? "eSewa" : "Khalti";
 
     private static DepositView ToDepositView(Deposit d) =>
         new(d.Id, d.Amount, d.Method.ToString(), d.Status.ToString(), d.ReferenceId, d.MadeAt);

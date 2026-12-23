@@ -114,6 +114,14 @@ public record EquityPointView(DateTime At, decimal Value);
 
 public record DepositRequest(decimal Amount, string Method, string? EsEwaMobileNumber);
 public record EsewaInitiateRequest(decimal Amount);
+public record KhaltiInitiateRequest(decimal Amount);
+public record PaymentProviderOption(string Provider, bool Enabled, string Message);
+public record PaymentProvidersView(List<PaymentProviderOption> Providers);
+public record SandboxPaymentForm(int AttemptId, string FormUrl, Dictionary<string, string> Fields);
+public record SandboxPaymentRedirect(int AttemptId, string PaymentUrl);
+public record PaymentAttemptView(int Id, string Provider, decimal Amount, string Status, DateTime CreatedAt,
+    DateTime? LastCheckedAt, int StatusChecksRemaining);
+public record PaymentCheckResult(int AttemptId, string Provider, decimal Amount, string Status, string Message);
 public record WalletView(decimal Balance, List<DepositView> Deposits);
 
 // ---------- IPO ----------

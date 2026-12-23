@@ -7,8 +7,8 @@ using StockExchange.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Run on a fixed port (set in launch settings / env).
-builder.WebHost.UseUrls("http://0.0.0.0:5080");
+// Keep the normal default while honoring standard --urls / ASPNETCORE_URLS configuration.
+builder.WebHost.UseUrls(builder.Configuration["urls"] ?? "http://0.0.0.0:5080");
 
 // ---------- Database: PostgreSQL ----------
 var connectionString = builder.Configuration.GetConnectionString("Default")
@@ -47,10 +47,11 @@ builder.Services.AddScoped<PortfolioService>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<BotTrader>();
 
-// ---------- eSewa ePay v2 (test gateway by default) ----------
-var esewaSettings = builder.Configuration.GetSection("Esewa").Get<EsewaSettings>() ?? new EsewaSettings();
-builder.Services.AddSingleton(esewaSettings);
-builder.Services.AddScoped<EsewaService>();
+// ---------- Official sandbox-only payment providers ----------
+var paymentSettings = builder.Configuration.GetSection("Payments").Get<SandboxPaymentSettings>() ?? new SandboxPaymentSettings();
+builder.Services.AddSingleton(paymentSettings);
+builder.Services.AddHttpClient<SandboxPaymentService>(client => client.Timeout = TimeSpan.FromSeconds(8))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 // Background worker: the bots trade every few seconds, so prices move because of real trades.
 builder.Services.AddHostedService<BotTraderHostedService>();
@@ -71,6 +72,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.EnsureCreatedAsync();
+    await PaymentSchemaUpgrade.EnsureCreatedAsync(db);
     await DatabaseSeeder.SeedAsync(db);
 }
 

@@ -19,6 +19,8 @@ public class AppDbContext : DbContext, IAppDatabase
     public DbSet<IpoApplication> IpoApplications => Set<IpoApplication>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
     public DbSet<Deposit> Deposits => Set<Deposit>();
+    public DbSet<PaymentAttempt> PaymentAttempts => Set<PaymentAttempt>();
+    public DbSet<PaymentSettlement> PaymentSettlements => Set<PaymentSettlement>();
     public DbSet<WatchlistItem> WatchlistItems => Set<WatchlistItem>();
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
     public DbSet<NewsItem> NewsItems => Set<NewsItem>();
@@ -27,6 +29,12 @@ public class AppDbContext : DbContext, IAppDatabase
     // Two-part advisory key: order-book namespace, then stock ID.
     public Task LockOrderBookAsync(int stockId) =>
         Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1, {stockId})");
+
+    public async Task LockWalletAsync(int userId) =>
+        await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(2, {userId})");
+
+    public async Task LockPaymentAttemptAsync(int paymentAttemptId) =>
+        await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(3, {paymentAttemptId})");
 
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> work)
     {
@@ -93,6 +101,14 @@ public class AppDbContext : DbContext, IAppDatabase
         builder.Entity<Setting>().HasKey(s => s.Key);
         builder.Entity<WatchlistItem>().HasIndex(w => new { w.UserId, w.StockId }).IsUnique();
         builder.Entity<Holding>().HasIndex(h => new { h.UserId, h.StockId }).IsUnique();
+        builder.Entity<PaymentAttempt>().Property(p => p.OrderId).HasMaxLength(80);
+        builder.Entity<PaymentAttempt>().Property(p => p.ProviderReference).HasMaxLength(128);
+        builder.Entity<PaymentAttempt>().Property(p => p.ProviderTransactionId).HasMaxLength(128);
+        builder.Entity<PaymentAttempt>().HasIndex(p => new { p.Provider, p.OrderId }).IsUnique();
+        builder.Entity<PaymentAttempt>().HasIndex(p => new { p.Provider, p.ProviderReference }).IsUnique();
+        builder.Entity<PaymentSettlement>().Property(p => p.ProviderTransactionId).HasMaxLength(128);
+        builder.Entity<PaymentSettlement>().HasIndex(p => p.PaymentAttemptId).IsUnique();
+        builder.Entity<PaymentSettlement>().HasIndex(p => new { p.Provider, p.ProviderTransactionId }).IsUnique();
 
         // Money must be exact: decimal(18, 4) holds up to 18 digits with 4 after the point.
         foreach (var property in builder.Model.GetEntityTypes()

@@ -13,7 +13,23 @@ public enum UserRole
 public enum PaymentMethod
 {
     ESewa = 0,
-    BankTransfer = 1
+    BankTransfer = 1,
+    Khalti = 2,
+    ESewaSandbox = 3
+}
+
+/// <summary>Payment providers accepted by the sandbox checkout.</summary>
+public enum PaymentProvider
+{
+    ESewa = 0,
+    Khalti = 1
+}
+
+public enum PaymentAttemptStatus
+{
+    Pending = 0,
+    Completed = 1,
+    Failed = 2
 }
 
 /// <summary>Where a deposit stands. All mock deposits succeed straight away.</summary>

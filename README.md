@@ -82,17 +82,31 @@ Tables and demo data are created automatically the first time the API starts.
 - The Market page shows a **candlestick chart**: each candle is 30 seconds of trading (open, high, low, close) built from real trades, with a volume bar at the bottom.
   API: `/api/market/stocks/{id}/candles?seconds=30&count=60` (live-follow tail); `/api/market/stocks/{id}/candle-history?seconds=60&count=72&before=<exclusive UTC boundary>` (bounded executed-trade range, including empty slots and a same-stock prior-trade cursor).
 
-## Wallet deposits (eSewa ePay v2)
+## Wallet deposits (virtual-money sandbox checkouts)
 
-Money is added in two pretend ways:
+Wallet funding is simulator money only. **No real money is charged or transferred.** Investors can choose:
 
-1. **eSewa ePay v2** — follows eSewa's official ePay v2 documentation (`developer.esewa.com.np/pages/Epay-V2`):
-   - the backend signs `total_amount,transaction_uuid,product_code` with HMAC-SHA256 (Base64) using the sandbox secret key,
-   - the browser POSTs the signed form (`amount, tax_amount, total_amount, transaction_uuid, product_code, product_service_charge, product_delivery_charge, success_url, failure_url, signed_field_names, signature`),
-   - eSewa returns the shopper to `success_url?data=<Base64 JSON>`; the backend verifies the signature, checks `status=COMPLETE`, the amount and the product code, calls the status check endpoint, and credits the wallet once (transaction id = receipt number).
-   - Because eSewa's sandbox host was not reachable from this server, the app ships its own **test gateway** that speaks the same protocol: `/api/esewa-gateway/checkout` (eSewa-style page) and `/api/payments/esewa/status`. Sandbox test login: eSewa ID `9806800001`, password `Nepal@123`, MPIN `1122`, token `123456`.
-   - To switch to the real sandbox later, set `Esewa:FormUrl` / `Esewa:StatusUrl` in appsettings (or env) to `https://rc-epay.esewa.com.np/api/epay/main/v2/form` and `https://rc.esewa.com.np/api/epay/transaction/status/`; the secret key and product code stay `EPAYTEST` / sandbox key.
-2. **Bank transfer** — a simple mock transfer that adds the exact amount entered.
+1. **eSewa sandbox** — official ePay v2 form POST to `https://rc-epay.esewa.com.np/api/epay/main/v2/form`; server status verification uses `https://rc.esewa.com.np/api/epay/transaction/status/`.
+2. **Khalti sandbox** — server-side KPG-2 initiate and lookup requests to `https://dev.khalti.com/api/v2/`; the browser is redirected only to Khalti's sandbox payment host.
+3. **Mock bank transfer** — the only option accepted by the generic immediate-credit deposit endpoint. It adds virtual funds immediately and requires no real bank account.
+
+Provider checkouts are disabled unless all required settings are valid. Configure these environment settings **on the API server only**; never put the provider keys in frontend configuration or source control:
+
+- `Payments__ApiOrigin` — fixed public HTTPS API origin to receive provider callbacks.
+- `Payments__FrontendOrigin` — fixed public HTTPS frontend origin for the wallet return page.
+- `Payments__EsewaSecretKey` — official eSewa sandbox signing key.
+- `Payments__KhaltiSecretKey` — `live_secret_key` from Khalti's sandbox merchant portal (not a production key).
+
+Provider endpoints are constants in the server and cannot be changed to production. Missing or invalid settings leave the provider choice visible with a not-configured message and do not fall back to a local mock gateway.
+
+A provider payment is saved as a pending attempt with the investor, provider, order and exact integer paisa amount. eSewa's signed callback is checked against its official status API; Khalti's callback `pidx` is checked with its official lookup API. Only a matching provider-confirmed completion can atomically create the deposit and ledger entry and credit the wallet. Timeouts and unknown/pending results never credit funds. Investors can check the same pending attempt up to eight times; they cannot check another investor's attempt.
+
+Official sandbox references, test credentials, and merchant signup:
+
+- eSewa ePay docs: <https://developer.esewa.com.np/pages/Epay>. Merchant registration / sandbox API access: <https://merchant.esewa.com.np/auth/register-merchant>. Test eSewa IDs `9711111111`, `9711111112`, and `9711111113`; password `Test@123`, MPIN `1122`, token `123456`.
+- Khalti KPG-2 docs: <https://docs.khalti.com/khalti-epayment/>. Sandbox merchant signup: <https://develop-admin.khalti.com/#/join/merchant>. Test IDs `9800000000` through `9800000005`, MPIN `1111`, OTP `987654`.
+
+Startup keeps `EnsureCreated` and runs an additive, idempotent PostgreSQL upgrade for the new payment-attempt and settlement tables. It does not alter existing deposit records or enum values. The `backend/tests/PaymentsSandbox/run.sh` rehearsal uses a disposable private PostgreSQL cluster only; it is not a real-provider end-to-end test.
 
 ## Mobile and icons
 

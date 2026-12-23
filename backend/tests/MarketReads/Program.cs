@@ -164,7 +164,7 @@ Check(controllerCandles.Count == deep.Count, "controller deep query forwards fla
 db.Trades.RemoveRange(deepTrades);
 db.Stocks.RemoveRange(db.Stocks.Where(s => s.Id == 3));
 await db.SaveChangesAsync();
-InvestorController Investor(int id) => new(null!, trading, null!, market, null!, null!, null!)
+InvestorController Investor(int id) => new(null!, trading, null!, market, null!, null!)
 {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(
         new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, id.ToString()) }, "test")) } }

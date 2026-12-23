@@ -19,6 +19,8 @@ public interface IAppDatabase
     DbSet<IpoApplication> IpoApplications { get; }
     DbSet<LedgerEntry> LedgerEntries { get; }
     DbSet<Deposit> Deposits { get; }
+    DbSet<PaymentAttempt> PaymentAttempts { get; }
+    DbSet<PaymentSettlement> PaymentSettlements { get; }
     DbSet<WatchlistItem> WatchlistItems { get; }
     DbSet<PricePoint> PricePoints { get; }
     DbSet<NewsItem> NewsItems { get; }
@@ -30,6 +32,8 @@ public interface IAppDatabase
 
     Task<T> InTransactionAsync<T>(Func<Task<T>> work);
     Task LockOrderBookAsync(int stockId);
+    Task LockWalletAsync(int userId);
+    Task LockPaymentAttemptAsync(int paymentAttemptId);
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

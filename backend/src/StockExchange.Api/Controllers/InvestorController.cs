@@ -18,10 +18,9 @@ public class InvestorController : ControllerBase
     private readonly MarketService _market;
     private readonly IpoService _ipos;
     private readonly AdminService _admin;
-    private readonly EsewaService _esewa;
 
     public InvestorController(PortfolioService portfolio, TradingService trading, WalletService wallet,
-        MarketService market, IpoService ipos, AdminService admin, EsewaService esewa)
+        MarketService market, IpoService ipos, AdminService admin)
     {
         _portfolio = portfolio;
         _trading = trading;
@@ -29,7 +28,6 @@ public class InvestorController : ControllerBase
         _market = market;
         _ipos = ipos;
         _admin = admin;
-        _esewa = esewa;
     }
 
     // ---- Portfolio ----
@@ -69,14 +67,6 @@ public class InvestorController : ControllerBase
     [HttpPost("wallet/deposit")]
     public async Task<DepositView> Deposit(DepositRequest request) =>
         await _wallet.DepositAsync(User.GetUserId(), request);
-
-    /// <summary>
-    /// Starts an eSewa ePay v2 payment: returns the eSewa address and the signed form fields.
-    /// The browser posts those fields to eSewa, which sends the shopper back to the callback.
-    /// </summary>
-    [HttpPost("wallet/esewa/initiate")]
-    public EsewaPaymentForm StartEsewa(EsewaInitiateRequest request) =>
-        _esewa.BuildPaymentForm(User.GetUserId(), StockExchange.Application.Input.PositiveAmount(request.Amount, "Amount"));
 
     [HttpGet("ledger")]
     public async Task<List<LedgerEntryView>> Ledger() => await _wallet.GetLedgerAsync(User.GetUserId());
