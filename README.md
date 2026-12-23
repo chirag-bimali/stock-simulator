@@ -80,7 +80,7 @@ Tables and demo data are created automatically the first time the API starts.
   - **Noise Trader Bot** places small random market and limit orders.
 - Bots appear in the order book and in the trade list like any other user, and the admin Users page marks them with a `bot` tag.
 - The Market page shows a **candlestick chart**: each candle is 30 seconds of trading (open, high, low, close) built from real trades, with a volume bar at the bottom.
-  API: `GET /api/market/stocks/{id}/candles?seconds=30&count=60`.
+  API: `/api/market/stocks/{id}/candles?seconds=30&count=60` (live-follow tail); `/api/market/stocks/{id}/candle-history?seconds=60&count=72&before=<exclusive UTC boundary>` (bounded executed-trade range, including empty slots and a same-stock prior-trade cursor).
 
 ## Wallet deposits (eSewa ePay v2)
 

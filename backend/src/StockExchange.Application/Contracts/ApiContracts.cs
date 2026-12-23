@@ -95,6 +95,9 @@ public record PricePointView(decimal Price, DateTime RecordedAt);
 /// <summary>One candlestick: the open, high, low and close price for a short slice of time.</summary>
 public record CandleView(DateTime StartedAt, decimal Open, decimal High, decimal Low, decimal Close, long Volume);
 
+/// <summary>A bounded, exclusive range of executed candles plus a same-stock predecessor cursor.</summary>
+public record CandleHistoryView(DateTime StartUtc, DateTime EndUtc, List<CandleView> Candles, DateTime? PreviousTradeBucketUtc);
+
 public record NewsView(string Headline, DateTime CreatedAt);
 
 public record OrderBookLevel(decimal Price, long Quantity);

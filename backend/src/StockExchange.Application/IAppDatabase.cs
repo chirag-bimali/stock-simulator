@@ -26,6 +26,8 @@ public interface IAppDatabase
 
     Task<List<CandleView>> ReadCandlesAsync(int stockId, TimeSpan interval, DateTime since, DateTime through);
 
+    Task<List<CandleView>> ReadCandleHistoryAsync(int stockId, TimeSpan interval, DateTime startUtc, DateTime endUtc);
+
     Task<T> InTransactionAsync<T>(Func<Task<T>> work);
     Task LockOrderBookAsync(int stockId);
 

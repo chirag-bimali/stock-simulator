@@ -67,6 +67,24 @@ public class AppDbContext : DbContext, IAppDatabase
             FROM ranked GROUP BY bucket ORDER BY bucket
             """).ToListAsync();
 
+    public Task<List<CandleView>> ReadCandleHistoryAsync(int stockId, TimeSpan interval, DateTime startUtc, DateTime endUtc) =>
+        Database.SqlQuery<CandleView>($"""
+            WITH bucketed AS (
+                SELECT date_bin({interval}, "TradedAt", timestamptz 'epoch') AS bucket,
+                       "Price", "Quantity", "TradedAt", "Id"
+                FROM "Trades"
+                WHERE "StockId" = {stockId} AND "TradedAt" >= {startUtc} AND "TradedAt" < {endUtc}
+            ), ranked AS (
+                SELECT *, row_number() OVER (PARTITION BY bucket ORDER BY "TradedAt", "Id") AS first_rank,
+                          row_number() OVER (PARTITION BY bucket ORDER BY "TradedAt" DESC, "Id" DESC) AS last_rank
+                FROM bucketed
+            )
+            SELECT bucket AS "StartedAt", max("Price") FILTER (WHERE first_rank = 1) AS "Open",
+                   max("Price") AS "High", min("Price") AS "Low",
+                   max("Price") FILTER (WHERE last_rank = 1) AS "Close", sum("Quantity")::bigint AS "Volume"
+            FROM ranked GROUP BY bucket ORDER BY bucket
+            """).ToListAsync();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         // Unique fields prevent accidental duplicates.

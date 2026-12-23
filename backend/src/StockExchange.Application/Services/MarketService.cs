@@ -71,6 +71,32 @@ public class MarketService
         return await _db.ReadCandlesAsync(stockId, TimeSpan.FromSeconds(seconds), since.UtcDateTime, now.UtcDateTime);
     }
 
+    /// <summary>Reads one bounded UTC-aligned range of executed candles, with a direct prior-trade jump.</summary>
+    public async Task<CandleHistoryView> GetCandleHistoryAsync(int stockId, int seconds, int count, DateTimeOffset before)
+    {
+        var range = CandleHistoryWindow.Create(seconds, count, before, BusinessClock.UtcNow);
+        if (!await _db.Stocks.AnyAsync(s => s.Id == stockId))
+            throw new AppProblem("Stock not found.", 404);
+
+        var candles = await _db.ReadCandleHistoryAsync(stockId, TimeSpan.FromSeconds(seconds), range.StartUtc, range.EndUtc);
+        var previousTradeAt = await _db.Trades
+            .Where(t => t.StockId == stockId && t.TradedAt < range.StartUtc)
+            .OrderByDescending(t => t.TradedAt)
+            .ThenByDescending(t => t.Id)
+            .Select(t => (DateTime?)t.TradedAt)
+            .FirstOrDefaultAsync();
+        DateTime? previousBucket = null;
+        if (previousTradeAt is DateTime tradedAt)
+        {
+            var unixSeconds = new DateTimeOffset(DateTime.SpecifyKind(tradedAt, DateTimeKind.Utc)).ToUnixTimeSeconds();
+            var remainder = unixSeconds % seconds;
+            if (remainder < 0) remainder += seconds;
+            previousBucket = DateTimeOffset.FromUnixTimeSeconds(unixSeconds - remainder).UtcDateTime;
+        }
+
+        return new CandleHistoryView(range.StartUtc, range.EndUtc, candles, previousBucket);
+    }
+
     /// <summary>The latest price points for the chart of one stock.</summary>
     public async Task<List<PricePointView>> GetPriceHistoryAsync(int stockId, int take = 60)
     {

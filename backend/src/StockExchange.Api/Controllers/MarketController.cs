@@ -34,6 +34,12 @@ public class MarketController : ControllerBase
     public async Task<List<CandleView>> Candles(int id, [FromQuery] int seconds = 30, [FromQuery] int count = 60, [FromQuery] bool deep = false)
         => await _market.GetCandlesAsync(id, seconds, count, deep);
 
+    /// <summary>A bounded, exclusive UTC range of candles from executed trades only.</summary>
+    [HttpGet("stocks/{id:int}/candle-history")]
+    public async Task<CandleHistoryView> CandleHistory(int id, [FromQuery] DateTimeOffset before,
+        [FromQuery] int seconds = 60, [FromQuery] int count = 72)
+        => await _market.GetCandleHistoryAsync(id, seconds, count, before);
+
     [HttpGet("stocks/{id:int}/orderbook")]
     public async Task<OrderBookView> OrderBook(int id) => await _market.GetOrderBookAsync(id);
 

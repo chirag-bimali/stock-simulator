@@ -74,6 +74,20 @@ test('off-pane last-price badge is hidden and overlapping axis tick text is supp
   assert.ok(shown > 0, 'some non-overlapping tick labels remain')
 })
 
+test('API timestamps without milliseconds map to the equivalent fixed slot instant', async () => {
+  const row = {
+    startedAt: '2026-12-18T00:00:00Z', open: 247.07, high: 307.16, low: 204.69, close: 211.63, volume: 35492,
+    sma: 211.63, rsi: null, macd: null, signal: null, histogram: null,
+  }
+  const html = await render({
+    rows: [row], timeSlots: ['2026-12-18T00:00:00.000Z'], daily: true,
+    studies: { ma: true, rsi: false, macd: false },
+  })
+  assert.equal((html.match(/<g fill="#[0-9a-f]{6}">/g) || []).length, 1, 'one candle group is rendered in its matching slot')
+  assert.match(html, /class="mc-price-axis" role="slider"/, 'price axis is present for the matched candle')
+  assert.match(html, /C <b[^>]*>211\.63<\/b>/, 'readout uses the matched candle close')
+})
+
 test('price-axis slider is an HTML element inside a positioned plot wrapper that ends at the price pane', async () => {
   const html = await render()
   assert.match(html, /<div class="mc-plot-wrap"><svg/)
