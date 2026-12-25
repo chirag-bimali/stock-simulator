@@ -12,7 +12,7 @@ const load = name => server.ssrLoadModule(`/src/features/investor/market/chart/$
 test('market chart exposes the approved ranges, styles and accessible controls while loading', async () => {
   const { MarketChart } = await load('MarketChart')
   const html = renderToStaticMarkup(createElement(MarketChart, { stockId: 7, symbol: 'BANK', currencySymbol: 'Rs' }))
-  for (const label of ['BANK','Rs','1m','5m','15m','30m','1H','4H','1D','Candles','Line','Area','OHLCV','Zoom in','Expand chart','Loading candles']) assert.ok(html.includes(label), label)
+  for (const label of ['BANK','Rs','1m','5m','15m','30m','1H','4H','1D','Candles','Line','Area','OHLCV','Zoom in','Expand chart','Loading executed trades']) assert.ok(html.includes(label), label)
 })
 test('history is opt-in and available for every stock symbol', async () => {
   const { MarketChart } = await load('MarketChart')

@@ -19,6 +19,8 @@ public class AppDbContext : DbContext, IAppDatabase
     public DbSet<IpoApplication> IpoApplications => Set<IpoApplication>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
     public DbSet<Deposit> Deposits => Set<Deposit>();
+    public DbSet<PaymentAttempt> PaymentAttempts => Set<PaymentAttempt>();
+    public DbSet<PaymentSettlement> PaymentSettlements => Set<PaymentSettlement>();
     public DbSet<WatchlistItem> WatchlistItems => Set<WatchlistItem>();
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
     public DbSet<NewsItem> NewsItems => Set<NewsItem>();
@@ -27,6 +29,12 @@ public class AppDbContext : DbContext, IAppDatabase
     // Two-part advisory key: order-book namespace, then stock ID.
     public Task LockOrderBookAsync(int stockId) =>
         Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1, {stockId})");
+
+    public async Task LockWalletAsync(int userId) =>
+        await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(2, {userId})");
+
+    public async Task LockPaymentAttemptAsync(int paymentAttemptId) =>
+        await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(3, {paymentAttemptId})");
 
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> work)
     {
@@ -67,6 +75,24 @@ public class AppDbContext : DbContext, IAppDatabase
             FROM ranked GROUP BY bucket ORDER BY bucket
             """).ToListAsync();
 
+    public Task<List<CandleView>> ReadCandleHistoryAsync(int stockId, TimeSpan interval, DateTime startUtc, DateTime endUtc) =>
+        Database.SqlQuery<CandleView>($"""
+            WITH bucketed AS (
+                SELECT date_bin({interval}, "TradedAt", timestamptz 'epoch') AS bucket,
+                       "Price", "Quantity", "TradedAt", "Id"
+                FROM "Trades"
+                WHERE "StockId" = {stockId} AND "TradedAt" >= {startUtc} AND "TradedAt" < {endUtc}
+            ), ranked AS (
+                SELECT *, row_number() OVER (PARTITION BY bucket ORDER BY "TradedAt", "Id") AS first_rank,
+                          row_number() OVER (PARTITION BY bucket ORDER BY "TradedAt" DESC, "Id" DESC) AS last_rank
+                FROM bucketed
+            )
+            SELECT bucket AS "StartedAt", max("Price") FILTER (WHERE first_rank = 1) AS "Open",
+                   max("Price") AS "High", min("Price") AS "Low",
+                   max("Price") FILTER (WHERE last_rank = 1) AS "Close", sum("Quantity")::bigint AS "Volume"
+            FROM ranked GROUP BY bucket ORDER BY bucket
+            """).ToListAsync();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         // Unique fields prevent accidental duplicates.
@@ -75,6 +101,14 @@ public class AppDbContext : DbContext, IAppDatabase
         builder.Entity<Setting>().HasKey(s => s.Key);
         builder.Entity<WatchlistItem>().HasIndex(w => new { w.UserId, w.StockId }).IsUnique();
         builder.Entity<Holding>().HasIndex(h => new { h.UserId, h.StockId }).IsUnique();
+        builder.Entity<PaymentAttempt>().Property(p => p.OrderId).HasMaxLength(80);
+        builder.Entity<PaymentAttempt>().Property(p => p.ProviderReference).HasMaxLength(128);
+        builder.Entity<PaymentAttempt>().Property(p => p.ProviderTransactionId).HasMaxLength(128);
+        builder.Entity<PaymentAttempt>().HasIndex(p => new { p.Provider, p.OrderId }).IsUnique();
+        builder.Entity<PaymentAttempt>().HasIndex(p => new { p.Provider, p.ProviderReference }).IsUnique();
+        builder.Entity<PaymentSettlement>().Property(p => p.ProviderTransactionId).HasMaxLength(128);
+        builder.Entity<PaymentSettlement>().HasIndex(p => p.PaymentAttemptId).IsUnique();
+        builder.Entity<PaymentSettlement>().HasIndex(p => new { p.Provider, p.ProviderTransactionId }).IsUnique();
 
         // Money must be exact: decimal(18, 4) holds up to 18 digits with 4 after the point.
         foreach (var property in builder.Model.GetEntityTypes()

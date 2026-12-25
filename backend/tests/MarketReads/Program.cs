@@ -53,6 +53,49 @@ try { await market.GetCandlesAsync(2, 60, 301); throw new Exception("Expected le
 catch (StockExchange.Application.AppProblem ex) when (ex.StatusCode == 400 && ex.Message == "Candle count must be between 1 and 300.") { }
 Console.WriteLine("PASS: invalid candle requests rejected");
 
+// Executed-history pages have fixed empty slots, exclusive boundaries and a same-stock direct predecessor.
+var historyNow = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+var historyMidnight = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+DateTime HistoryAt(int day, int hour, int minute, int second = 0) => new(2026, 12, day, hour, minute, second, DateTimeKind.Utc);
+Trade HistoryFill(int id, int stockId, DateTime at, decimal price) => new()
+{ Id = id, StockId = stockId, TradedAt = at, Price = price, Quantity = 1 };
+db.Stocks.AddRange(new Stock { Id = 8, Symbol = "HGEN" }, new Stock { Id = 9, Symbol = "OTHER" }, new Stock { Id = 10, Symbol = "NEVER" });
+db.Trades.AddRange(
+    HistoryFill(800, 8, HistoryAt(18, 6, 21, 12), 181734.29m),
+    HistoryFill(801, 8, historyMidnight, 181735m),
+    HistoryFill(802, 9, HistoryAt(21, 12, 0), 99m));
+await db.SaveChangesAsync();
+using (StockExchange.Domain.BusinessClock.Enter(historyNow))
+{
+    var before = new DateTimeOffset(historyMidnight, TimeSpan.Zero);
+    var emptyOne = await market.GetCandleHistoryAsync(8, 60, 72, before);
+    Check(emptyOne.StartUtc == HistoryAt(21, 22, 48) && emptyOne.EndUtc == historyMidnight && emptyOne.Candles.Count == 0 &&
+          emptyOne.PreviousTradeBucketUtc == HistoryAt(18, 6, 21), "empty 1m range, exclusive end trade and same-stock predecessor");
+    var emptyFive = await market.GetCandleHistoryAsync(8, 300, 72, before);
+    Check(emptyFive.StartUtc == HistoryAt(21, 18, 0) && emptyFive.Candles.Count == 0 &&
+          emptyFive.PreviousTradeBucketUtc == HistoryAt(18, 6, 20), "empty 5m range and interval-aligned predecessor");
+
+    var oneMinuteJump = new DateTimeOffset(HistoryAt(18, 6, 22), TimeSpan.Zero);
+    var jumpedOne = await market.GetCandleHistoryAsync(8, 60, 72, oneMinuteJump);
+    Check(jumpedOne.Candles.Single().StartedAt == HistoryAt(18, 6, 21), "one 1m predecessor jump includes its trade bucket");
+    var fiveMinuteJump = new DateTimeOffset(HistoryAt(18, 6, 25), TimeSpan.Zero);
+    var jumpedFive = await market.GetCandleHistoryAsync(8, 300, 72, fiveMinuteJump);
+    Check(jumpedFive.Candles.Single().StartedAt == HistoryAt(18, 6, 20), "one 5m predecessor jump includes its trade bucket");
+
+    var inclusiveStart = await market.GetCandleHistoryAsync(8, 60, 1, oneMinuteJump);
+    Check(inclusiveStart.Candles.Single().StartedAt == HistoryAt(18, 6, 21), "history start boundary is inclusive");
+    var otherStock = await market.GetCandleHistoryAsync(9, 60, 72, before);
+    Check(otherStock.PreviousTradeBucketUtc == HistoryAt(21, 12, 0), "predecessor trade is isolated by stock");
+    var never = await market.GetCandleHistoryAsync(10, 60, 72, before);
+    Check(never.Candles.Count == 0 && never.PreviousTradeBucketUtc == null, "never-traded stock is exhausted");
+    try { await market.GetCandleHistoryAsync(999, 60, 72, before); throw new Exception("Expected missing-stock rejection"); }
+    catch (StockExchange.Application.AppProblem ex) when (ex.StatusCode == 404) { Console.WriteLine("PASS: missing history stock returns 404"); }
+
+    var historyController = await new MarketController(market, new TradingService(db, market)).CandleHistory(8, before, 60, 72);
+    Check(historyController.StartUtc == emptyOne.StartUtc && historyController.Candles.Count == 0,
+        "candle-history controller forwards bounded range");
+}
+
 // Equal timestamps use ascending Id as a stable price-history tie-breaker.
 var cutoffTie = today.AddDays(-2).AddHours(8).AddMinutes(53);
 var lastTie = cutoffTie.AddMinutes(1).AddSeconds(15);
@@ -121,7 +164,7 @@ Check(controllerCandles.Count == deep.Count, "controller deep query forwards fla
 db.Trades.RemoveRange(deepTrades);
 db.Stocks.RemoveRange(db.Stocks.Where(s => s.Id == 3));
 await db.SaveChangesAsync();
-InvestorController Investor(int id) => new(null!, trading, null!, market, null!, null!, null!)
+InvestorController Investor(int id) => new(null!, trading, null!, market, null!, null!)
 {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(
         new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, id.ToString()) }, "test")) } }

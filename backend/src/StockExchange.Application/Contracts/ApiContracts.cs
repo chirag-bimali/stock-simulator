@@ -95,6 +95,9 @@ public record PricePointView(decimal Price, DateTime RecordedAt);
 /// <summary>One candlestick: the open, high, low and close price for a short slice of time.</summary>
 public record CandleView(DateTime StartedAt, decimal Open, decimal High, decimal Low, decimal Close, long Volume);
 
+/// <summary>A bounded, exclusive range of executed candles plus a same-stock predecessor cursor.</summary>
+public record CandleHistoryView(DateTime StartUtc, DateTime EndUtc, List<CandleView> Candles, DateTime? PreviousTradeBucketUtc);
+
 public record NewsView(string Headline, DateTime CreatedAt);
 
 public record OrderBookLevel(decimal Price, long Quantity);
@@ -111,6 +114,14 @@ public record EquityPointView(DateTime At, decimal Value);
 
 public record DepositRequest(decimal Amount, string Method, string? EsEwaMobileNumber);
 public record EsewaInitiateRequest(decimal Amount);
+public record KhaltiInitiateRequest(decimal Amount);
+public record PaymentProviderOption(string Provider, bool Enabled, string Message);
+public record PaymentProvidersView(List<PaymentProviderOption> Providers);
+public record SandboxPaymentForm(int AttemptId, string FormUrl, Dictionary<string, string> Fields);
+public record SandboxPaymentRedirect(int AttemptId, string PaymentUrl);
+public record PaymentAttemptView(int Id, string Provider, decimal Amount, string Status, DateTime CreatedAt,
+    DateTime? LastCheckedAt, int StatusChecksRemaining);
+public record PaymentCheckResult(int AttemptId, string Provider, decimal Amount, string Status, string Message);
 public record WalletView(decimal Balance, List<DepositView> Deposits);
 
 // ---------- IPO ----------
