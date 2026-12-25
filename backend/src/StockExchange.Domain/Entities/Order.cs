@@ -9,6 +9,7 @@ public class Order
     public int Id { get; set; }
     public int UserId { get; set; }
     public int StockId { get; set; }
+    public int? StrategyParticipantId { get; set; } // Null for ordinary and legacy orders; durable expansion-owner ID otherwise.
     public Enums.OrderSide Side { get; set; }
     public Enums.OrderType Type { get; set; }
     public Enums.OrderStatus Status { get; set; } = Enums.OrderStatus.Open;

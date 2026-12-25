@@ -112,7 +112,7 @@ public record EquityPointView(DateTime At, decimal Value);
 
 // ---------- Wallet ----------
 
-public record DepositRequest(decimal Amount, string Method, string? EsEwaMobileNumber);
+public record DepositRequest(decimal Amount, string Method, string? EsEwaMobileNumber, string? IdempotencyKey = null);
 public record EsewaInitiateRequest(decimal Amount);
 public record KhaltiInitiateRequest(decimal Amount);
 public record PaymentProviderOption(string Provider, bool Enabled, string Message);

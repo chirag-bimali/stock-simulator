@@ -21,6 +21,8 @@ public class WalletService
     {
         var amount = Input.PositiveAmount(request.Amount, "Amount");
         var method = ParseMethod(request.Method);
+        var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+        if (key is { Length: > 128 }) throw new AppProblem("Idempotency key is too long.");
         var now = BusinessClock.UtcNow;
         var reference = $"DEP-{Guid.NewGuid():N}";
         Deposit? deposit = null;
@@ -30,6 +32,21 @@ public class WalletService
             await _db.LockWalletAsync(userId);
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                        ?? throw new AppProblem("User not found.", 404);
+
+            if (key != null)
+            {
+                var prior = await _db.BankTransferRequests
+                    .FirstOrDefaultAsync(r => r.UserId == userId && r.IdempotencyKey == key);
+                if (prior != null)
+                {
+                    if (prior.Amount != amount)
+                        throw new AppProblem("This idempotency key was already used for a different amount.", 409);
+                    deposit = await _db.Deposits.FirstOrDefaultAsync(d => d.Id == prior.DepositId && d.UserId == userId)
+                              ?? throw new AppProblem("The original bank deposit could not be found.", 409);
+                    return true;
+                }
+            }
+
             user.WalletBalance += amount;
             deposit = new Deposit
             {
@@ -41,6 +58,8 @@ public class WalletService
                 MadeAt = now
             };
             _db.Deposits.Add(deposit);
+            await _db.SaveChangesAsync();
+
             _db.LedgerEntries.Add(new LedgerEntry
             {
                 UserId = userId,
@@ -51,6 +70,17 @@ public class WalletService
                 ReferenceId = reference,
                 HappenedAt = now
             });
+            if (key != null)
+            {
+                _db.BankTransferRequests.Add(new BankTransferRequest
+                {
+                    UserId = userId,
+                    IdempotencyKey = key,
+                    DepositId = deposit.Id,
+                    Amount = amount,
+                    CreatedAt = now
+                });
+            }
             await _db.SaveChangesAsync();
             return true;
         });

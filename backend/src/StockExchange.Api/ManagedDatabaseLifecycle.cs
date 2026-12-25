@@ -36,6 +36,7 @@ public sealed class ManagedDatabaseLifecycle(AppDbContext db, ManagedDatabaseSet
             if (!await db.Database.EnsureCreatedAsync(cancellationToken))
                 throw new InvalidOperationException("initialize-fresh could not create the application schema in an empty database.");
             await PaymentSchemaUpgrade.EnsureCreatedAsync(db, cancellationToken);
+            await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db, cancellationToken);
             await DatabaseSeeder.SeedAsync(db);
             await ValidateSchemaAsync(cancellationToken);
             await ValidateMaterialDataAsync(cancellationToken);

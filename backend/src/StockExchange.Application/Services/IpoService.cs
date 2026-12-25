@@ -218,17 +218,32 @@ public class IpoService
     }
 
     /// <summary>An investor applies for shares; the money is held until allotment.</summary>
-    public async Task<IpoView> ApplyAsync(int userId, ApplyIpoRequest request)
+    public Task<IpoView> ApplyAsync(int userId, ApplyIpoRequest request) => _db.InTransactionAsync(async () =>
     {
         var shares = Input.PositiveWholeNumber(request.SharesRequested, "Shares requested");
-        var ipo = await _db.Ipos.Include(i => i.Applications).FirstOrDefaultAsync(i => i.Id == request.IpoId)
-                  ?? throw new AppProblem("IPO not found.", 404);
+        var ipo = await LockAndLoadIpoAsync(request.IpoId) ?? throw new AppProblem("IPO not found.", 404);
+        await _db.LockWalletAsync(userId);
 
         if (ipo.Status != IpoStatus.Open)
             throw new AppProblem("This IPO is no longer accepting applications.");
 
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppProblem("User not found.", 404);
+        var participant = await _db.StrategyParticipants.FirstOrDefaultAsync(p => p.UserId == userId);
+        var isExpansionIpo = await _db.ExpansionIpos.AnyAsync(entry => entry.IpoId == ipo.Id);
+        if (isExpansionIpo && participant == null)
+            throw new AppProblem("Only registered expansion participants can apply for fictional expansion IPOs.", 403);
+        if (participant != null)
+        {
+            if (!isExpansionIpo || participant.State is not (StrategyParticipantState.ReadyToApply or StrategyParticipantState.Active))
+                throw new AppProblem("Expansion participants can apply only to their funded expansion IPOs.", 403);
+            if (participant.FundingDepositId is not int depositId ||
+                !await _db.Deposits.AnyAsync(d => d.Id == depositId && d.UserId == userId &&
+                    d.Method == PaymentMethod.BankTransfer && d.Status == DepositStatus.Completed) ||
+                !await _db.LedgerEntries.AnyAsync(e => e.UserId == userId && e.Type == "Deposit" &&
+                    _db.Deposits.Any(d => d.Id == depositId && d.ReferenceId == e.ReferenceId)))
+                throw new AppProblem("A completed mock bank deposit and ledger entry are required before applying.", 409);
+        }
 
         if (ipo.Applications.Any(a => a.UserId == userId))
             throw new AppProblem("You have already applied for this IPO.");
@@ -250,7 +265,6 @@ public class IpoService
         };
         _db.IpoApplications.Add(application);
         ipo.SharesApplied += shares;
-        ipo.Applications.Add(application);
 
         _db.LedgerEntries.Add(new LedgerEntry
         {
@@ -265,69 +279,70 @@ public class IpoService
 
         await _db.SaveChangesAsync();
         return ToView(ipo, application);
-    }
+    });
 
     /// <summary>
     /// Distributes the IPO shares among applicants (an officer's job).
     /// If the IPO is oversubscribed, shares are shared out in proportion and extra money is refunded.
     /// </summary>
-    public async Task<AllotResultView> AllotAsync(int ipoId)
+    public Task<AllotResultView> AllotAsync(int ipoId) => _db.InTransactionAsync(async () =>
     {
-        var ipo = await _db.Ipos.Include(i => i.Applications).FirstOrDefaultAsync(i => i.Id == ipoId)
-                  ?? throw new AppProblem("IPO not found.", 404);
-
+        var ipo = await LockAndLoadIpoAsync(ipoId) ?? throw new AppProblem("IPO not found.", 404);
+        if (ipo.Status == IpoStatus.Allotted)
+        {
+            var refunded = await _db.LedgerEntries
+                .Where(e => e.Type == "IpoRefund" && e.ReferenceId.StartsWith($"IPO-REFUND-{ipo.Symbol}-"))
+                .SumAsync(e => (decimal?)e.Amount) ?? 0m;
+            return new AllotResultView(ipo.Id, ipo.Symbol, ipo.Applications.Count,
+                ipo.Applications.Count(a => a.SharesAllotted > 0), ipo.Applications.Sum(a => (decimal)a.SharesAllotted), refunded);
+        }
         if (ipo.Status != IpoStatus.Open)
             throw new AppProblem("This IPO has already been allotted or closed.");
         if (ipo.Applications.Count == 0)
             throw new AppProblem("No one has applied for this IPO yet.");
 
-        var totalRequested = ipo.Applications.Sum(a => a.SharesRequested);
+        foreach (var userId in ipo.Applications.Select(a => a.UserId).Distinct().OrderBy(id => id))
+            await _db.LockWalletAsync(userId);
+
+        var totalRequested = ipo.Applications.Sum(a => (decimal)a.SharesRequested);
         var allottedInvestors = 0;
         long totalAllotted = 0;
         decimal totalRefunded = 0;
-
-        var oversubscribed = totalRequested > ipo.TotalShares;
-
-        // When oversubscribed the simple fair share can leave a few shares unhanded.
-        // Hand those "leftover" shares to the largest applicants, one each, until the offer is full.
-        var leftoverShares = 0L;
-        if (oversubscribed)
+        var allocations = new Dictionary<int, long>();
+        if (totalRequested <= ipo.TotalShares)
         {
-            var fairSum = ipo.Applications.Sum(a =>
+            foreach (var application in ipo.Applications)
+                allocations[application.Id] = application.SharesRequested;
+        }
+        else
+        {
+            var remainders = new List<(IpoApplication Application, decimal Remainder)>();
+            long allocatedBase = 0;
+            foreach (var application in ipo.Applications)
             {
-                var fair = (decimal)a.SharesRequested * ipo.TotalShares / totalRequested;
-                var baseShare = (long)Math.Floor(fair);
-                return baseShare == 0 ? 1 : baseShare;
-            });
-            leftoverShares = Math.Max(0, ipo.TotalShares - fairSum);
+                var fairShare = application.SharesRequested / totalRequested * ipo.TotalShares;
+                var baseShare = Math.Min(application.SharesRequested, (long)Math.Floor(fairShare));
+                allocations[application.Id] = baseShare;
+                allocatedBase += baseShare;
+                remainders.Add((application, fairShare - Math.Floor(fairShare)));
+            }
+
+            var remaining = ipo.TotalShares - allocatedBase;
+            foreach (var (application, _) in remainders
+                         .OrderByDescending(item => item.Remainder)
+                         .ThenBy(item => item.Application.AppliedAt)
+                         .ThenBy(item => item.Application.Id))
+            {
+                if (remaining <= 0) break;
+                if (allocations[application.Id] >= application.SharesRequested) continue;
+                allocations[application.Id]++;
+                remaining--;
+            }
         }
 
-        var ordered = ipo.Applications.OrderByDescending(a => a.SharesRequested).ToList();
-
-        foreach (var application in ordered)
+        foreach (var application in ipo.Applications.OrderBy(a => a.Id))
         {
-            long allotted;
-            if (!oversubscribed)
-            {
-                // Everyone gets everything they asked for.
-                allotted = application.SharesRequested;
-            }
-            else
-            {
-                // Proportional share, at least one share for small applicants.
-                var fairShare = (decimal)application.SharesRequested * ipo.TotalShares / totalRequested;
-                allotted = (long)Math.Floor(fairShare);
-                if (allotted == 0) allotted = 1;
-
-                // Give one leftover share at a time to the biggest applicants who still have room.
-                if (leftoverShares > 0 && allotted < application.SharesRequested)
-                {
-                    allotted++;
-                    leftoverShares--;
-                }
-
-                if (allotted > application.SharesRequested) allotted = application.SharesRequested;
-            }
+            var allotted = allocations[application.Id];
 
             application.SharesAllotted = allotted;
             var cost = allotted * ipo.PricePerShare;
@@ -376,10 +391,16 @@ public class IpoService
             ListedAt = BusinessClock.UtcNow
         };
         _db.Stocks.Add(stock);
+        var expansionIpo = await _db.ExpansionIpos.FirstOrDefaultAsync(entry => entry.IpoId == ipo.Id);
         await _db.SaveChangesAsync();
+        if (expansionIpo != null)
+        {
+            expansionIpo.StockId = stock.Id;
+            await _db.SaveChangesAsync();
+        }
 
-        // The bots get a slice of the new stock so it starts trading straight away.
-        if (BusinessClock.BotHoldingsEnabled)
+        // Ordinary listings retain the legacy grant hook; expansion listings never receive free bot shares.
+        if (BusinessClock.BotHoldingsEnabled && expansionIpo == null)
             await BotHoldings.GiveBotsSharesAsync(_db, stock);
 
         // Give each allotted investor their shares at the IPO price.
@@ -417,14 +438,15 @@ public class IpoService
 
         return new AllotResultView(ipo.Id, ipo.Symbol, ipo.Applications.Count, allottedInvestors,
             totalAllotted, totalRefunded);
-    }
+    });
 
-    public async Task CloseAsync(int ipoId)
+    public Task CloseAsync(int ipoId) => _db.InTransactionAsync(async () =>
     {
-        var ipo = await _db.Ipos.Include(i => i.Applications).FirstOrDefaultAsync(i => i.Id == ipoId)
-                  ?? throw new AppProblem("IPO not found.", 404);
+        var ipo = await LockAndLoadIpoAsync(ipoId) ?? throw new AppProblem("IPO not found.", 404);
         if (ipo.Status != IpoStatus.Open)
             throw new AppProblem("This IPO is already finished.");
+        foreach (var userId in ipo.Applications.Select(a => a.UserId).Distinct().OrderBy(id => id))
+            await _db.LockWalletAsync(userId);
 
         // Refund every applicant.
         foreach (var application in ipo.Applications)
@@ -446,7 +468,13 @@ public class IpoService
 
         ipo.Status = IpoStatus.Closed;
         await _db.SaveChangesAsync();
-    }
+        return true;
+    });
+
+    private Task<Ipo?> LockAndLoadIpoAsync(int ipoId) =>
+        _db.Ipos.FromSqlInterpolated($"SELECT * FROM \"Ipos\" WHERE \"Id\" = {ipoId} FOR UPDATE")
+            .Include(i => i.Applications)
+            .SingleOrDefaultAsync();
 
     /// <summary>Who applied for one IPO, for the officer's list.</summary>
     public async Task<List<IpoApplicantRowView>> GetApplicantsAsync(int ipoId)

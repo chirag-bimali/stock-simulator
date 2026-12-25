@@ -48,6 +48,17 @@ builder.Services.AddScoped<IpoService>();
 builder.Services.AddScoped<PortfolioService>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<BotTrader>();
+builder.Services.AddScoped<ExpansionStrategyTrader>();
+builder.Services.AddScoped<FictionalExpansionService>();
+
+// The legacy simulation keeps its normal behavior unless explicitly turned off.
+var legacyBotsEnabled = builder.Configuration.GetValue("SimulatedMarket:LegacyBotsEnabled", true);
+var expansionOptions = new FictionalExpansionOptions();
+builder.Configuration.GetSection("FictionalExpansion").Bind(expansionOptions);
+expansionOptions.Validate();
+if (managedSettings is not null && expansionOptions.Enabled)
+    throw new InvalidOperationException("FictionalExpansion:Enabled must be false in managed database mode.");
+builder.Services.AddSingleton(expansionOptions);
 
 // ---------- Official sandbox-only payment providers ----------
 var paymentSettings = builder.Configuration.GetSection("Payments").Get<SandboxPaymentSettings>() ?? new SandboxPaymentSettings();
@@ -55,12 +66,25 @@ builder.Services.AddSingleton(paymentSettings);
 builder.Services.AddHttpClient<SandboxPaymentService>(client => client.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
-// Background workers are part of legacy behavior. Managed serve keeps both off unless an
-// explicitly authorized cutover opts in through the corresponding STOCK_EXCHANGE_ENABLE_* variable.
-if (managedSettings is null || managedSettings.EnableBotTrader)
-    builder.Services.AddHostedService<BotTraderHostedService>();
-if (managedSettings is null || managedSettings.EnableIpoOpening)
-    builder.Services.AddHostedService<IpoOpeningHostedService>();
+// Managed serving only opts into the legacy bot/IPO workers through the managed environment flags.
+// The fictional expansion remains a legacy-only rehearsal feature.
+if (managedSettings is null)
+{
+    // Background services can be disabled for private rehearsal hosts; production defaults remain unchanged.
+    if (legacyBotsEnabled)
+        builder.Services.AddHostedService<BotTraderHostedService>();
+    if (builder.Configuration.GetValue("BackgroundWorkers:IpoOpeningEnabled", true))
+        builder.Services.AddHostedService<IpoOpeningHostedService>();
+    if (expansionOptions.Enabled)
+        builder.Services.AddHostedService<FictionalExpansionHostedService>();
+}
+else
+{
+    if (managedSettings.EnableBotTrader)
+        builder.Services.AddHostedService<BotTraderHostedService>();
+    if (managedSettings.EnableIpoOpening)
+        builder.Services.AddHostedService<IpoOpeningHostedService>();
+}
 
 // ---------- Web API ----------
 builder.Services.AddControllers();
@@ -78,6 +102,7 @@ if (managedSettings is null)
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.EnsureCreatedAsync();
     await PaymentSchemaUpgrade.EnsureCreatedAsync(db);
+    await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db);
     await DatabaseSeeder.SeedAsync(db);
 }
 else
@@ -202,4 +227,39 @@ public class IpoOpeningHostedService : RepeatingHostedService
 
     protected override Task RunOnceAsync(IServiceProvider services) =>
         services.GetRequiredService<IpoService>().OpenDueIposAsync();
+}
+
+/// <summary>Runs the explicitly enabled fictional pilot in one bounded serial worker.</summary>
+public sealed class FictionalExpansionHostedService : RepeatingHostedService
+{
+    private readonly ILogger<FictionalExpansionHostedService> _logger;
+    private string _lastMessage = "";
+
+    public FictionalExpansionHostedService(IServiceScopeFactory scopeFactory,
+        ILogger<FictionalExpansionHostedService> logger) : base(scopeFactory, 4) => _logger = logger;
+
+    protected override async Task RunOnceAsync(IServiceProvider services)
+    {
+        try
+        {
+            var status = await services.GetRequiredService<FictionalExpansionService>().EnsureTestPilotAsync();
+            if (status.Detail != _lastMessage && status.Detail.StartsWith("Deferred", StringComparison.Ordinal))
+                _logger.LogWarning("Fictional expansion deferred: {Detail}", status.Detail);
+            _lastMessage = status.Detail;
+            if (status.Enabled && !status.Stopped)
+            {
+                var round = await services.GetRequiredService<ExpansionStrategyTrader>().RunRoundAsync();
+                if (!round.Ran && round.Detail.StartsWith("Deferred", StringComparison.Ordinal))
+                    _logger.LogWarning("Fictional expansion scheduler deferred: {Detail}", round.Detail);
+            }
+        }
+        catch (Exception exception)
+        {
+            var message = exception.GetType().Name + ": " + exception.Message;
+            if (message != _lastMessage)
+                _logger.LogError(exception, "Fictional expansion round failed; no legacy orders were drained or changed.");
+            _lastMessage = message;
+            throw;
+        }
+    }
 }

@@ -13,10 +13,13 @@ await CheckDatabaseWaitHasDeadline(args[0]);
 await CheckFreshInitializationIsBoundedToOneKnownEmptyTarget(args[0]);
 await CheckImportedTargetIsValidatedWithoutSeeding(args[0]);
 await CheckIncompleteImportIsRejectedWithoutMarking(args[0]);
+await CheckMissingExpansionSchemaIsRejectedWithoutMarking(args[0]);
+await CheckPartialExpansionSchemaIsRejectedWithoutMarking(args[0]);
 await CheckEmptyImportIsRejectedWithoutMarking(args[0]);
 await CheckIncompatibleColumnTypeIsRejectedWithoutMarking(args[0]);
 await CheckMissingUniqueIndexIsRejectedWithoutMarking(args[0]);
 await CheckAdditivePaymentTablesRemainCompatible(args[0]);
+await CheckAdditiveExpansionSchemaRemainsCompatible(args[0]);
 await CheckUnexpectedRelationIsRejectedByImportAndReadiness(args[0]);
 await CheckUnexpectedTableIsRejectedByImportAndReadiness(args[0]);
 await CheckUnexpectedColumnIsRejectedByImportAndReadiness(args[0]);
@@ -222,6 +225,47 @@ static async Task CheckIncompleteImportIsRejectedWithoutMarking(string socketDir
     Console.WriteLine("PASS: incomplete imported schema is rejected without upgrade or identity marker");
 }
 
+static async Task CheckMissingExpansionSchemaIsRejectedWithoutMarking(string socketDirectory)
+{
+    const string databaseName = "managed_missing_expansion";
+    var (connectionString, settings) = await CreatePopulatedImportAsync(socketDirectory, databaseName, """
+        DROP TABLE "BankTransferRequests";
+        DROP TABLE "StrategyParticipants";
+        DROP TABLE "ExpansionIpos";
+        DROP TABLE "ExpansionControls";
+        ALTER TABLE "Orders" DROP COLUMN "StrategyParticipantId";
+        """);
+    var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options;
+    await using var db = new AppDbContext(options);
+    var lifecycle = new ManagedDatabaseLifecycle(db, settings);
+
+    var importError = await CaptureThrowsAsync<InvalidOperationException>(() => lifecycle.VerifyImportAsync(),
+        "verify-import must reject a pre-expansion schema");
+    AssertContains("The managed database schema is incomplete: missing public.", importError.Message,
+        "verify-import must identify a missing expansion model relation or column");
+    if (await HasIdentityMarkerAsync(connectionString))
+        throw new Exception("verify-import wrote an identity marker for a schema missing expansion relations");
+    Console.WriteLine("PASS: verify-import rejects a schema without expansion tables and the strategy-participant order column");
+}
+
+static async Task CheckPartialExpansionSchemaIsRejectedWithoutMarking(string socketDirectory)
+{
+    const string databaseName = "managed_partial_expansion";
+    var (connectionString, settings) = await CreatePopulatedImportAsync(socketDirectory, databaseName,
+        "ALTER TABLE \"Orders\" DROP COLUMN \"StrategyParticipantId\"");
+    var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options;
+    await using var db = new AppDbContext(options);
+    var lifecycle = new ManagedDatabaseLifecycle(db, settings);
+
+    var importError = await CaptureThrowsAsync<InvalidOperationException>(() => lifecycle.VerifyImportAsync(),
+        "verify-import must reject an incomplete expansion model column");
+    AssertContains("public.Orders.StrategyParticipantId", importError.Message,
+        "verify-import must identify the missing strategy participant order column");
+    if (await HasIdentityMarkerAsync(connectionString))
+        throw new Exception("verify-import wrote an identity marker before the expansion column validated");
+    Console.WriteLine("PASS: verify-import validates Orders.StrategyParticipantId against the EF model");
+}
+
 static async Task CheckEmptyImportIsRejectedWithoutMarking(string socketDirectory)
 {
     const string databaseName = "managed_empty";
@@ -331,6 +375,28 @@ static async Task CheckAdditivePaymentTablesRemainCompatible(string socketDirect
     Equal(1, await db.Users.CountAsync(), "additive payment import must preserve imported users");
     Equal(1, await db.Stocks.CountAsync(), "additive payment import must preserve imported stocks");
     Console.WriteLine("PASS: additive payment tables, their indexes, and owned sequences remain compatible");
+}
+
+static async Task CheckAdditiveExpansionSchemaRemainsCompatible(string socketDirectory)
+{
+    const string databaseName = "managed_additive_expansion";
+    var (connectionString, settings) = await CreatePopulatedImportAsync(socketDirectory, databaseName, """
+        DROP TABLE "BankTransferRequests";
+        DROP TABLE "StrategyParticipants";
+        DROP TABLE "ExpansionIpos";
+        DROP TABLE "ExpansionControls";
+        ALTER TABLE "Orders" DROP COLUMN "StrategyParticipantId";
+        """);
+    var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options;
+    await using var db = new AppDbContext(options);
+    await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db);
+    var lifecycle = new ManagedDatabaseLifecycle(db, settings);
+
+    await lifecycle.VerifyImportAsync();
+    await lifecycle.ValidateReadyAsync();
+    Equal(1, await db.Users.CountAsync(), "additive expansion import must preserve imported users");
+    Equal(1, await db.Stocks.CountAsync(), "additive expansion import must preserve imported stocks");
+    Console.WriteLine("PASS: actual additive expansion schema validates without changing imported data");
 }
 
 static async Task CheckUnexpectedRelationIsRejectedByImportAndReadiness(string socketDirectory)
