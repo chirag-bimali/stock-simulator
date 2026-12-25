@@ -19,6 +19,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Set up isolated test scratch directory
+        run: |
+          scratch="$RUNNER_TEMP/stock-playground-tmp"
+          mkdir -p "$scratch"
+          chmod 700 "$scratch"
+          echo "TMPDIR=$scratch" >> "$GITHUB_ENV"
       - name: Backend build and tests
         run: |
           dotnet build backend/StockExchange.sln
