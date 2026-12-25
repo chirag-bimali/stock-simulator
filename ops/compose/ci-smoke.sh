@@ -135,7 +135,7 @@ EOF
 chmod 600 "$import_envfile"
 if docker volume inspect "$import_volume" >/dev/null 2>&1 || [[ -n "$(COMPOSE_PROJECT_NAME="$import_project" docker compose --env-file "$import_envfile" -f "$root/compose.yaml" ps -q 2>/dev/null || true)" ]]; then echo 'Import target resources unexpectedly exist' >&2; exit 1; fi
 COMPOSE_PROJECT_NAME="$import_project" DB_VOLUME_NAME="$import_volume" DB_NAME="$import_dbname" DB_USER="$dbuser" DB_PASSWORD="$import_password" WEB_PORT="$import_port" DATABASE_CONNECTION_STRING="Host=db;Port=5432;Database=$import_dbname;Username=$dbuser;Password=$import_password" EXPECTED_DATABASE_ID="$import_dbid" API_IMAGE="$api_image" WEB_IMAGE="$web_image" "$root/ops/compose/provision-db.sh" verify-import "$archive"
-COMPOSE_PROJECT_NAME="$import_project" docker compose --env-file "$import_envfile" -f "$root/compose.yaml" up -d api
+COMPOSE_PROJECT_NAME="$import_project" docker compose --env-file "$import_envfile" -f "$root/compose.yaml" up -d api web
 import_base="http://127.0.0.1:$import_port"
 import_ready=0
 for i in {1..60}; do if curl --fail --silent "$import_base/api/ready" | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "ready"' >/dev/null 2>&1; then import_ready=1; break; fi; sleep 2; done
