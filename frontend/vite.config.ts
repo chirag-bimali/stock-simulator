@@ -10,8 +10,10 @@ export default defineConfig({
     include: ['react', 'react-dom/client', '@tanstack/react-router', 'lucide-react'],
   },
   server: {
-    host: '0.0.0.0',
+    host: '127.0.0.1',
     port: 5173,
+    strictPort: true,
+    allowedHosts: ['stock.lumoora.me'],
     proxy: {
       '/api': { target: 'http://127.0.0.1:5080', changeOrigin: true },
     },
