@@ -74,7 +74,7 @@ curl --fail --silent "$base/investor/portfolio" | grep -qi '<!doctype html'
 cid=$(docker compose --env-file "$envfile" -f "$root/compose.yaml" ps -q db)
 [[ -n "$cid" ]]
 [[ "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}' "$cid")" == "$volume" ]]
-identity=$(docker exec -e PGPASSWORD="$password" "$cid" psql -U "$dbuser" -d "$dbname" -v ON_ERROR_STOP=1 -Atc 'SELECT "DatabaseId"::text || ":" || "DatabaseName" FROM public."ManagedDatabaseIdentity" WHERE "SingletonId" = 1')
+identity=$(docker exec -e PGPASSWORD="$password" "$cid" psql -U "$dbuser" -d "$dbname" -v ON_ERROR_STOP=1 -Atc 'SELECT "DatabaseId"::text || chr(58) || "DatabaseName" FROM public."ManagedDatabaseIdentity" WHERE "SingletonId" = 1')
 [[ "$identity" == "$dbid:$dbname" ]]
 docker compose --env-file "$envfile" -f "$root/compose.yaml" restart api web
 ready=0
@@ -83,5 +83,5 @@ for i in {1..60}; do if curl --fail --silent "$base/api/ready" | python3 -c 'imp
 new_cid=$(docker compose --env-file "$envfile" -f "$root/compose.yaml" ps -q db)
 [[ "$new_cid" == "$cid" ]]
 [[ "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}' "$new_cid")" == "$volume" ]]
-[[ "$(docker exec -e PGPASSWORD="$password" "$new_cid" psql -U "$dbuser" -d "$dbname" -Atc 'SELECT "DatabaseId"::text || ":" || "DatabaseName" FROM public."ManagedDatabaseIdentity" WHERE "SingletonId" = 1')" == "$dbid:$dbname" ]]
+[[ "$(docker exec -e PGPASSWORD="$password" "$new_cid" psql -U "$dbuser" -d "$dbname" -Atc 'SELECT "DatabaseId"::text || chr(58) || "DatabaseName" FROM public."ManagedDatabaseIdentity" WHERE "SingletonId" = 1')" == "$dbid:$dbname" ]]
 printf 'Compose smoke passed: health, readiness, SPA deep link, managed DB identity and persistent container/volume across app restart.\n'
