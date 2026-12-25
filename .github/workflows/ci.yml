@@ -49,9 +49,15 @@ jobs:
         run: docker build -f Dockerfile.web .
       - name: API build
         run: docker build -f Dockerfile.api .
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Full Compose smoke with isolated images and volume
+        run: bash ops/compose/ci-smoke.sh
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: validate
+    needs: [validate, compose-smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: read
