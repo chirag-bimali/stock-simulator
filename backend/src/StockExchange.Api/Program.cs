@@ -3,15 +3,17 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using StockExchange.Application.Services;
+using StockExchange.Api.ManagedCompose;
 using StockExchange.Infrastructure;
 
+var managedSettings = ManagedDatabaseSettings.LoadFromEnvironment();
 var builder = WebApplication.CreateBuilder(args);
 
 // Keep the normal default while honoring standard --urls / ASPNETCORE_URLS configuration.
 builder.WebHost.UseUrls(builder.Configuration["urls"] ?? "http://0.0.0.0:5080");
 
 // ---------- Database: PostgreSQL ----------
-var connectionString = builder.Configuration.GetConnectionString("Default")
+var connectionString = managedSettings?.ConnectionString ?? builder.Configuration.GetConnectionString("Default")
     ?? "Host=127.0.0.1;Port=5432;Database=stock_exchange;Username=stockapp;Password=stockapp";
 builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<StockExchange.Application.IAppDatabase>(sp => sp.GetRequiredService<AppDbContext>());
@@ -53,11 +55,12 @@ builder.Services.AddSingleton(paymentSettings);
 builder.Services.AddHttpClient<SandboxPaymentService>(client => client.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
-// Background worker: the bots trade every few seconds, so prices move because of real trades.
-builder.Services.AddHostedService<BotTraderHostedService>();
-
-// Background worker: opens verified IPOs automatically when their opening date arrives.
-builder.Services.AddHostedService<IpoOpeningHostedService>();
+// Background workers are part of legacy behavior. Managed serve keeps both off unless an
+// explicitly authorized cutover opts in through the corresponding STOCK_EXCHANGE_ENABLE_* variable.
+if (managedSettings is null || managedSettings.EnableBotTrader)
+    builder.Services.AddHostedService<BotTraderHostedService>();
+if (managedSettings is null || managedSettings.EnableIpoOpening)
+    builder.Services.AddHostedService<IpoOpeningHostedService>();
 
 // ---------- Web API ----------
 builder.Services.AddControllers();
@@ -67,13 +70,36 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// Create the tables on first start and add demo data.
-using (var scope = app.Services.CreateScope())
+// Legacy mode keeps its original EnsureCreated/payment-upgrade/seed startup behavior.
+// Managed init and import modes are one-shot processes; only serve continues to host HTTP.
+if (managedSettings is null)
 {
+    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.EnsureCreatedAsync();
     await PaymentSchemaUpgrade.EnsureCreatedAsync(db);
     await DatabaseSeeder.SeedAsync(db);
+}
+else
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await ManagedDatabaseLifecycle.WaitForDatabaseAsync(db, TimeSpan.FromSeconds(60));
+    var lifecycle = new ManagedDatabaseLifecycle(db, managedSettings);
+    switch (managedSettings.Mode)
+    {
+        case ManagedDatabaseMode.InitializeFresh:
+            await lifecycle.InitializeFreshAsync();
+            return;
+        case ManagedDatabaseMode.VerifyImport:
+            await lifecycle.VerifyImportAsync();
+            return;
+        case ManagedDatabaseMode.Serve:
+            await lifecycle.ValidateReadyAsync();
+            break;
+        default:
+            throw new InvalidOperationException("Unsupported managed database mode.");
+    }
 }
 
 app.UseSwagger();
@@ -99,6 +125,27 @@ app.Use(async (context, next) =>
 
 app.MapControllers();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow }));
+if (managedSettings is not null)
+{
+    app.MapGet("/api/ready", async (AppDbContext db, CancellationToken requestAborted) =>
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            await new ManagedDatabaseLifecycle(db, managedSettings).ValidateReadyAsync(timeout.Token);
+            return Results.Ok(new { status = "ready" });
+        }
+        catch (OperationCanceledException) when (requestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Database not ready");
+        }
+    });
+}
 
 app.Run();
 

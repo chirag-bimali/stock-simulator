@@ -60,7 +60,7 @@ cd backend && /home/ubuntu/.dotnet/dotnet run --project src/StockExchange.Api
 cd frontend && npm run dev
 ```
 
-For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md).
+For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md). For the isolated Compose database provisioning and gated app-only delivery process, see [Compose deployment operations](docs/COMPOSE_DEPLOYMENT.md).
 
 ## Database
 
