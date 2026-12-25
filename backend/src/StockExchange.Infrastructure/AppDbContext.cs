@@ -21,6 +21,10 @@ public class AppDbContext : DbContext, IAppDatabase
     public DbSet<Deposit> Deposits => Set<Deposit>();
     public DbSet<PaymentAttempt> PaymentAttempts => Set<PaymentAttempt>();
     public DbSet<PaymentSettlement> PaymentSettlements => Set<PaymentSettlement>();
+    public DbSet<BankTransferRequest> BankTransferRequests => Set<BankTransferRequest>();
+    public DbSet<StrategyParticipant> StrategyParticipants => Set<StrategyParticipant>();
+    public DbSet<ExpansionIpo> ExpansionIpos => Set<ExpansionIpo>();
+    public DbSet<ExpansionControl> ExpansionControls => Set<ExpansionControl>();
     public DbSet<WatchlistItem> WatchlistItems => Set<WatchlistItem>();
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
     public DbSet<NewsItem> NewsItems => Set<NewsItem>();
@@ -35,6 +39,9 @@ public class AppDbContext : DbContext, IAppDatabase
 
     public async Task LockPaymentAttemptAsync(int paymentAttemptId) =>
         await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(3, {paymentAttemptId})");
+
+    public Task LockExpansionStrategyAsync() =>
+        Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(5, 1)");
 
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> work)
     {
@@ -109,6 +116,16 @@ public class AppDbContext : DbContext, IAppDatabase
         builder.Entity<PaymentSettlement>().Property(p => p.ProviderTransactionId).HasMaxLength(128);
         builder.Entity<PaymentSettlement>().HasIndex(p => p.PaymentAttemptId).IsUnique();
         builder.Entity<PaymentSettlement>().HasIndex(p => new { p.Provider, p.ProviderTransactionId }).IsUnique();
+        builder.Entity<BankTransferRequest>().Property(r => r.IdempotencyKey).HasMaxLength(128);
+        builder.Entity<BankTransferRequest>().HasIndex(r => new { r.UserId, r.IdempotencyKey }).IsUnique();
+        builder.Entity<BankTransferRequest>().HasIndex(r => r.DepositId).IsUnique();
+        builder.Entity<StrategyParticipant>().HasIndex(p => p.UserId).IsUnique();
+        builder.Entity<StrategyParticipant>().HasIndex(p => p.RosterIndex).IsUnique();
+        builder.Entity<ExpansionIpo>().Property(p => p.Symbol).HasMaxLength(12);
+        builder.Entity<ExpansionIpo>().HasIndex(p => p.IpoId).IsUnique();
+        builder.Entity<ExpansionIpo>().HasIndex(p => p.Symbol).IsUnique();
+        builder.Entity<ExpansionIpo>().HasIndex(p => p.StockId).IsUnique();
+        builder.Entity<Order>().HasIndex(o => o.StrategyParticipantId);
 
         // Money must be exact: decimal(18, 4) holds up to 18 digits with 4 after the point.
         foreach (var property in builder.Model.GetEntityTypes()

@@ -84,6 +84,22 @@ Tables and demo data are created automatically the first time the API starts.
 - The Market page shows a **candlestick chart**: each candle is 30 seconds of trading (open, high, low, close) built from real trades, with a volume bar at the bottom.
   API: `/api/market/stocks/{id}/candles?seconds=30&count=60` (live-follow tail); `/api/market/stocks/{id}/candle-history?seconds=60&count=72&before=<exclusive UTC boundary>` (bounded executed-trade range, including empty slots and a same-stock prior-trade cursor).
 
+### Fictional IPO expansion rehearsal (opt-in, isolated only)
+
+The new expansion worker is **OFF by default** (`FictionalExpansion:Enabled=false`). When explicitly enabled against a private rehearsal database, it submits and opens two reserved fictional IPOs (`FEXP1`, `FEXP2`), provisions five zero-start simulated investors, records one mock `BankTransfer` deposit and ledger entry per investor, then uses the normal application, allotment/refund, and trading services. Default fixture values are 1,000 virtual units per applicant and 60 shares offered at 10 and 12; these are test fixtures, **not approved live funding or trading budgets**. No real company or investment is represented.
+
+The expansion cohort can apply to and trade only its registered fictional IPO listings. Legacy bots and free-grant hooks are excluded from those listings, while expansion participants cannot apply to or trade other stocks or receive grant shares. The five-actor cap includes legacy bots with outstanding strategy orders and reserves slots for applicants; when occupied, new work is deferred without evicting or cancelling legacy orders. A bounded serial scheduler retains healthy, separated post-only maker quotes and uses the ordinary matching engine for directional orders; only matched trades create price points. Admin-only controls: `GET /api/admin/simulated-expansion/status` and `POST /api/admin/simulated-expansion/stop` (the latter drains only expansion-owned strategy orders).
+
+The private regression rehearsal creates a disposable PostgreSQL cluster using a private Unix socket, 8 MB shared buffers, at most 12 connections, and no TCP listener. It does not read API settings or contact a shared database/service:
+
+```bash
+mkdir -p "$HOME/.cache/stock-playground-tests"
+cd backend/tests/FictionalExpansion
+TMPDIR="$HOME/.cache/stock-playground-tests" DOTNET=/path/to/dotnet ./run.sh
+```
+
+Run it only with the intended .NET 8 SDK and local PostgreSQL server tools installed. Do not enable the expansion against a live/shared exchange; no fixture value is a production budget.
+
 ## Wallet deposits (virtual-money sandbox checkouts)
 
 Wallet funding is simulator money only. **No real money is charged or transferred.** Investors can choose:
