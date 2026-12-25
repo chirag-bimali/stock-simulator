@@ -60,6 +60,8 @@ cd backend && /home/ubuntu/.dotnet/dotnet run --project src/StockExchange.Api
 cd frontend && npm run dev
 ```
 
+For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md).
+
 ## Database
 
 PostgreSQL database `stock_exchange`, user `stockapp`, password `stockapp`, on `127.0.0.1:5432`.
