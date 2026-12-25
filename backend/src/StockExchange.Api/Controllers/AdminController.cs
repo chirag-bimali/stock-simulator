@@ -14,10 +14,12 @@ namespace StockExchange.Api.Controllers;
 public class AdminController : ControllerBase
 {
     private readonly AdminService _admin;
+    private readonly FictionalExpansionService _expansion;
 
-    public AdminController(AdminService admin)
+    public AdminController(AdminService admin, FictionalExpansionService expansion)
     {
         _admin = admin;
+        _expansion = expansion;
     }
 
     private void EnsureAdmin()
@@ -52,6 +54,20 @@ public class AdminController : ControllerBase
     {
         EnsureAdmin();
         return await _admin.CreateStockAsync(request);
+    }
+
+    [HttpGet("simulated-expansion/status")]
+    public async Task<FictionalExpansionStatus> SimulatedExpansionStatus()
+    {
+        EnsureAdmin();
+        return await _expansion.GetStatusAsync();
+    }
+
+    [HttpPost("simulated-expansion/stop")]
+    public async Task<ExpansionDrainResult> StopSimulatedExpansion()
+    {
+        EnsureAdmin();
+        return await _expansion.StopAndDrainAsync();
     }
 
     [HttpGet("orders")]

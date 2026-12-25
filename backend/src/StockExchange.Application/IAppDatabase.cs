@@ -21,6 +21,10 @@ public interface IAppDatabase
     DbSet<Deposit> Deposits { get; }
     DbSet<PaymentAttempt> PaymentAttempts { get; }
     DbSet<PaymentSettlement> PaymentSettlements { get; }
+    DbSet<BankTransferRequest> BankTransferRequests { get; }
+    DbSet<StrategyParticipant> StrategyParticipants { get; }
+    DbSet<ExpansionIpo> ExpansionIpos { get; }
+    DbSet<ExpansionControl> ExpansionControls { get; }
     DbSet<WatchlistItem> WatchlistItems { get; }
     DbSet<PricePoint> PricePoints { get; }
     DbSet<NewsItem> NewsItems { get; }
@@ -34,6 +38,7 @@ public interface IAppDatabase
     Task LockOrderBookAsync(int stockId);
     Task LockWalletAsync(int userId);
     Task LockPaymentAttemptAsync(int paymentAttemptId);
+    Task LockExpansionStrategyAsync();
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
