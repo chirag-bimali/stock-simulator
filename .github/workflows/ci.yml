@@ -33,6 +33,7 @@ jobs:
           dotnet run --project backend/tests/CandleHistory/CandleHistory.csproj
           bash backend/tests/MarketReads/run.sh
           bash backend/tests/ManagedCompose/run.sh
+          bash backend/tests/FictionalExpansion/run.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
