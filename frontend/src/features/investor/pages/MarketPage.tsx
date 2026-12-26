@@ -15,21 +15,37 @@ import '../market/terminal.css'
 
 const preference = 'stock-playground.market.symbol'
 const breakpoint = '(max-width: 860px)'
-function subscribeToWidth(notify: () => void) {
-  const query = matchMedia(breakpoint); query.addEventListener('change', notify)
-  return () => query.removeEventListener('change', notify)
+const widthQuery = typeof window === 'undefined' ? null : window.matchMedia(breakpoint)
+interface WidthSnapshot { mobile:boolean; generation:number }
+let widthSnapshot:WidthSnapshot = {mobile:widthQuery?.matches ?? false,generation:0}
+const widthSubscribers = new Set<() => void>()
+function publishWidthChange() {
+  widthSnapshot = {mobile:widthQuery?.matches ?? false,generation:widthSnapshot.generation + 1}
+  widthSubscribers.forEach(notify => notify())
 }
-function Instrument({stock,book,cash,shares,ready,busy,submit,currency}: {
-  stock:Stock; book:Snapshot<OrderBook>; cash:number|null; shares:number|null; ready:boolean; busy:boolean; submit:(order:Intent)=>void; currency:string
+function subscribeToWidth(notify: () => void) {
+  widthSubscribers.add(notify)
+  if (widthSubscribers.size === 1) {
+    const mobile = widthQuery?.matches ?? false
+    if (widthSnapshot.mobile !== mobile) widthSnapshot = {mobile,generation:widthSnapshot.generation + 1}
+    widthQuery?.addEventListener('change', publishWidthChange)
+  }
+  return () => {
+    widthSubscribers.delete(notify)
+    if (!widthSubscribers.size) widthQuery?.removeEventListener('change', publishWidthChange)
+  }
+}
+function getWidthSnapshot() { return widthSnapshot }
+function Instrument({stock,book,cash,shares,ownedShares,ready,busy,submit,currency}: {
+  stock:Stock; book:Snapshot<OrderBook>; cash:number|null; shares:number|null; ownedShares:number|null; ready:boolean; busy:boolean; submit:(order:Intent)=>void; currency:string
 }) {
   const [draft,setDraft] = useState<Draft>(()=>({side:'Buy',type:'Limit',qty:'1',price:String(stock.currentPrice)}))
-  const [sheet,showSheet] = useState(false)
   const edit = (patch:Partial<Draft>) => setDraft(d=>({...d,...patch}))
-  const mobile = useSyncExternalStore(subscribeToWidth, () => matchMedia(breakpoint).matches)
-  const depth = <Book key="book" book={book} currency={currency} choose={price=>{edit({price:String(price),type:'Limit'});showSheet(true)}}/>
+  const {mobile,generation} = useSyncExternalStore(subscribeToWidth,getWidthSnapshot)
+  const depth = <Book key="book" book={book} currency={currency} choose={price=>edit({price:String(price),type:'Limit'})}/>
   const chart = <div key="chart" className="mt-chart-host"><MarketChart stockId={stock.id} symbol={stock.symbol} companyName={stock.companyName} currencySymbol={currency}/></div>
   return <div className="mt-grid">{mobile ? [chart,depth] : [depth,chart]}
-    <Ticket {...{stock,cash,shares,ready,busy,submit,currency,draft,edit,sheet,showSheet,mobile}}/></div>
+    <Ticket {...{stock,cash,shares,ownedShares,ready,busy,submit,currency,draft,edit,mobile,generation}}/></div>
 }
 export default function MarketPage() {
   const {currency,refreshUser} = useApp(), stocks = useMarketFeed<Stock[]>('/market/stocks')
@@ -63,6 +79,7 @@ export default function MarketPage() {
     {staleAccount && <p role="status" className="mt-notice">Account data stale · {account.error || portfolio.error || open.error || 'Refreshing…'}</p>}
     {message && <p role="status" className="mt-notice">{message}</p>}
     {stock ? <><Quote stock={stock} stocks={stocks.data!} select={select}/><Instrument key={stock.id} stock={stock} book={book} cash={account.data?.walletBalance ?? null} shares={portfolio.data && open.data ? sellable(stock.id,portfolio.data.holdings,open.data) : null}
+      ownedShares={portfolio.data ? portfolio.data.holdings.find(h=>h.stockId===stock.id)?.quantity ?? 0 : null}
       ready={!!(account.data && portfolio.data && open.data) && !staleAccount && !stocks.stale} busy={busy} submit={order=>void mutate('/investor/orders',order)} currency={currency.symbol}/></> : <p className="mt-notice">{stocks.error ? 'Quotes unavailable.' : stocks.data ? 'No listed instruments.' : 'Loading instruments…'}</p>}
     <Activity {...{open,orders,trades,portfolio,busy}} currency={currency.symbol} cancel={id=>void mutate(`/investor/orders/${id}/cancel`)}/>
     <footer className="mt-footer">Virtual exchange <span>Stock Playground / Market terminal</span></footer>

@@ -8,10 +8,10 @@
   align-items: center;
   gap: 22px;
   height: 64px;
-  padding: 0 22px;
-  border-bottom: 1px solid #dce0e7;
-  background: #fff;
-  color: #1f2937;
+  padding: 0 16px;
+  border-bottom: 1px solid #33565a;
+  background: #102f36;
+  color: #f7fbfa;
   font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
 }
@@ -34,8 +34,8 @@
   height: 30px;
   padding: 5px;
   border-radius: 7px;
-  background: #4f46e5;
-  color: #fff;
+  background: #b1e6cf;
+  color: #174f50;
 }
 .inv-logo svg { width: 100%; height: 100%; }
 .inv-links { display: flex; align-self: stretch; }
@@ -49,8 +49,8 @@
   font-size: 13px;
   font-weight: 600;
 }
-.inv-links a:hover { background: #eef2ff; }
-.inv-links a[aria-current="page"] { border-bottom-color: #4f46e5; color: #4f46e5; }
+.inv-links a:hover { background: #244a50; }
+.inv-links a[aria-current="page"] { border-bottom-color: #b1e6cf; color: #b1e6cf; }
 .inv-switcher {
   display: none;
   align-items: center;
@@ -61,7 +61,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #1f2937;
+  color: #f7fbfa;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -70,11 +70,12 @@
 .inv-switcher b {
   min-width: 0;
   overflow: hidden;
-  color: #4f46e5;
+  color: #b1e6cf;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.inv-switcher:hover, .inv-avatar:hover, .inv-dialog-head button:hover { background: #eef2ff; }
+.inv-switcher:hover, .inv-avatar:hover { background: #244a50; }
+.inv-dialog-head button:hover { background: #edf4f2; color: #10555a; }
 .inv-utilities {
   margin-left: auto;
   display: flex;
@@ -84,10 +85,10 @@
 }
 .inv-badge {
   padding: 4px 7px;
-  border: 1px solid #d9defa;
+  border: 1px solid #648085;
   border-radius: 4px;
-  background: #eef2ff;
-  color: #443ca8;
+  background: #27484e;
+  color: #b1e6cf;
   font: 600 10px/1.3 ui-monospace, Consolas, monospace;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -95,7 +96,7 @@
 }
 .inv-balance { text-align: right; white-space: nowrap; }
 .inv-balance small, .inv-balance b { display: block; }
-.inv-balance small { color: #4b5563; font-size: 12px; }
+.inv-balance small { color: #c8dcd8; font-size: 12px; }
 .inv-balance b { font-family: ui-monospace, Consolas, monospace; font-weight: 650; }
 .inv-avatar {
   display: grid;
@@ -106,16 +107,20 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #eef2ff;
-  color: #3730a3;
+  background: #27484e;
+  color: #b1e6cf;
+  border: 1px solid #648085;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
-.inv-header :where(a, button):focus-visible,
-.inv-dialog :where(a, button):focus-visible {
-  outline: 3px solid #4f46e5;
+.inv-header :where(a, button):focus-visible {
+  outline: 3px solid #a1e6d5;
   outline-offset: -3px;
+}
+.inv-dialog :where(a, button):focus-visible {
+  outline: 3px solid #10555a;
+  outline-offset: 3px;
 }
 .inv-dialog {
   position: fixed;
@@ -134,7 +139,7 @@
   font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.inv-dialog::backdrop { background: #17203566; }
+.inv-dialog::backdrop { background: #102f3680; }
 .inv-dialog-head {
   display: flex;
   align-items: center;
@@ -167,7 +172,7 @@
   font-weight: 600;
 }
 .inv-menu a:hover { background: #eef2ff; }
-.inv-menu a[aria-current="page"] { background: #eef2ff; color: #4f46e5; }
+.inv-menu a[aria-current="page"] { background: #e6f1ec; color: #10555a; }
 .inv-profile-name { font-weight: 650; }
 .inv-muted { margin: 4px 0 0; color: #4b5563; font-size: 12px; }
 .inv-btn {
@@ -183,7 +188,11 @@
   font-weight: 600;
   cursor: pointer;
 }
-.inv-btn:hover { background: #eef2ff; }
+.inv-btn:hover { background: #edf4f2; }
+.inv-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.inv-confirm-actions .inv-btn { flex: 1 1 10rem; margin-top: 0; }
+.inv-btn-danger { border-color: #873e34; background: #873e34; color: white; }
+.inv-btn-danger:hover { background: #6f3029; }
 .inv-notifications { margin-top: 16px; padding-top: 14px; border-top: 1px solid #e5e7eb; }
 .inv-notifications h3 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
 .inv-news-list { display: grid; gap: 8px; }
@@ -203,14 +212,14 @@
   .inv-avatar { width: 44px; height: 44px; }
 }
 @media (max-width: 375px) {
-  .inv-header { gap: 4px; padding: 0 6px; }
+  .inv-header { gap: 4px; padding: 0 12px; }
   .inv-utilities { gap: 3px; }
   .inv-switcher { gap: 4px; padding: 4px; font-size: 14px; }
   .inv-avatar { font-size: 12px; }
   .inv-badge { padding: 3px 4px; font-size: 9px; }
 }
 @media (max-width: 340px) {
-  .inv-header { gap: 3px; padding: 0 4px; }
+  .inv-header { gap: 3px; padding: 0 12px; }
   .inv-utilities { gap: 2px; }
   .inv-switcher { gap: 3px; padding: 3px; font-size: 13px; }
   .inv-badge { padding: 3px; font-size: 8px; }

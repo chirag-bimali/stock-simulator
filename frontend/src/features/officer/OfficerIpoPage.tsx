@@ -131,6 +131,31 @@ export default function OfficerIpoPage() {
 
   const selectedIsReviewable = selected?.status === 'Submitted' || selected?.status === 'Upcoming'
 
+  function renderRowActions(ipo: Ipo) {
+    return <>
+      {(ipo.status === 'Submitted' || ipo.status === 'Upcoming') && (
+        <button type="button" className="btn btn-ghost" onClick={() => pick(ipo)}>
+          <Eye size={15} /> Review
+        </button>
+      )}
+      {ipo.status === 'Open' && (
+        <>
+          <button type="button" className="btn btn-primary" onClick={() => allot(ipo)} disabled={ipo.sharesApplied === 0}>
+            <Check size={15} /> Allot
+          </button>
+          <button type="button" className="btn btn-danger" onClick={() => close(ipo)}>
+            <X size={15} /> Close
+          </button>
+        </>
+      )}
+      {ipo.status !== 'Submitted' && ipo.status !== 'Upcoming' && ipo.status !== 'Rejected' && (
+        <button type="button" className="btn btn-ghost" onClick={() => loadApplications(ipo)}>
+          <Users size={15} /> Applicants
+        </button>
+      )}
+    </>
+  }
+
   return (
     <>
       <ErrorNote message={error} />
@@ -138,53 +163,53 @@ export default function OfficerIpoPage() {
 
       <Card title="IPO applications" icon={ClipboardCheck}>
         {list.length === 0 ? <Empty text="No IPO applications yet. Companies submit them from their own dashboard." /> : (
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className="th">Company</th><th className="th">Symbol</th><th className="th">Status</th>
-                <th className="th text-right">Price</th><th className="th text-right">Offered</th>
-                <th className="th text-right">Applied</th><th className="th">Proposed date</th>
-                <th className="th">Opening date</th><th className="th">Submitted</th><th className="th"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((ipo) => (
-                <tr key={ipo.id} className={selectedId === ipo.id ? 'bg-indigo-50' : ''}>
-                  <td className="td font-medium">{ipo.companyName}</td>
-                  <td className="td font-semibold">{ipo.symbol}</td>
-                  <td className="td"><Badge text={ipo.status} /></td>
-                  <td className="td text-right">{num(ipo.pricePerShare)}</td>
-                  <td className="td text-right">{ipo.totalShares}</td>
-                  <td className="td text-right">{ipo.sharesApplied}</td>
-                  <td className="td">{day(ipo.proposedOpenDate)}</td>
-                  <td className="td">{ipo.openDate ? day(ipo.openDate) : '-'}</td>
-                  <td className="td text-gray-500">{when(ipo.submittedAt)}</td>
-                  <td className="td text-right space-x-2">
-                    {(ipo.status === 'Submitted' || ipo.status === 'Upcoming') && (
-                      <button className="btn btn-ghost" onClick={() => pick(ipo)}>
-                        <Eye size={15} /> Review
-                      </button>
-                    )}
-                    {ipo.status === 'Open' && (
-                      <>
-                        <button className="btn btn-primary" onClick={() => allot(ipo)} disabled={ipo.sharesApplied === 0}>
-                          <Check size={15} /> Allot
-                        </button>
-                        <button className="btn btn-danger" onClick={() => close(ipo)}>
-                          <X size={15} /> Close
-                        </button>
-                      </>
-                    )}
-                    {ipo.status !== 'Submitted' && ipo.status !== 'Upcoming' && ipo.status !== 'Rejected' && (
-                      <button className="btn btn-ghost" onClick={() => loadApplications(ipo)}>
-                        <Users size={15} /> Applicants
-                      </button>
-                    )}
-                  </td>
-                </tr>
+          <>
+            <ul className="officer-ipo-mobile" aria-label="IPO application reviews">
+              {list.map(ipo => (
+                <li key={ipo.id}>
+                  <div className="officer-ipo-mobile-head">
+                    <div><b>{ipo.companyName}</b><span>{ipo.symbol}</span></div>
+                    <Badge text={ipo.status} />
+                  </div>
+                  <dl className="officer-ipo-mobile-facts">
+                    <div><dt>Price</dt><dd>{num(ipo.pricePerShare)}</dd></div>
+                    <div><dt>Offered</dt><dd>{ipo.totalShares.toLocaleString()}</dd></div>
+                    <div><dt>Applied</dt><dd>{ipo.sharesApplied.toLocaleString()}</dd></div>
+                    <div><dt>Proposed date</dt><dd>{day(ipo.proposedOpenDate)}</dd></div>
+                  </dl>
+                  <div className="officer-ipo-mobile-actions">{renderRowActions(ipo)}</div>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+            <div className="officer-ipo-desktop">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th className="th">Company</th><th className="th">Symbol</th><th className="th">Status</th>
+                    <th className="th text-right">Price</th><th className="th text-right">Offered</th>
+                    <th className="th text-right">Applied</th><th className="th">Proposed date</th>
+                    <th className="th">Opening date</th><th className="th">Submitted</th><th className="th"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((ipo) => (
+                    <tr key={ipo.id} className={selectedId === ipo.id ? 'bg-indigo-50' : ''}>
+                      <td className="td font-medium">{ipo.companyName}</td>
+                      <td className="td font-semibold">{ipo.symbol}</td>
+                      <td className="td"><Badge text={ipo.status} /></td>
+                      <td className="td text-right">{num(ipo.pricePerShare)}</td>
+                      <td className="td text-right">{ipo.totalShares}</td>
+                      <td className="td text-right">{ipo.sharesApplied}</td>
+                      <td className="td">{day(ipo.proposedOpenDate)}</td>
+                      <td className="td">{ipo.openDate ? day(ipo.openDate) : '-'}</td>
+                      <td className="td text-gray-500">{when(ipo.submittedAt)}</td>
+                      <td className="td text-right space-x-2">{renderRowActions(ipo)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

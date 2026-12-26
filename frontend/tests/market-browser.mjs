@@ -1,13 +1,13 @@
-// Run after npm run build: CHROME_BIN=/path/to/chrome node tests/market-browser.mjs
+// Run with `npm run test:market-browser` (or after `npm run build`: `node tests/market-browser.mjs`).
 // Serves only the local build and synthetic account data; no upstream proxy or exchange.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { chromium } from 'playwright'
 
 async function scenario(mobile) {
   const wait = async fn => {for(let i=0;i<100;i++){const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,40))}throw Error(`Missing ${fn}`)}
@@ -32,27 +32,32 @@ async function scenario(mobile) {
     const chart=document.querySelector('.mt-chart-host'), book=document.querySelector('.mt-book')
     const style = selector => getComputedStyle(document.querySelector(selector))
     const white = 'rgb(255, 255, 255)'
-    expect(style('.market-terminal').backgroundColor === 'rgb(246, 247, 249)', 'market canvas not dashboard gray')
+    expect(style('.market-terminal').backgroundColor === 'rgb(243, 246, 245)', 'market canvas not Task Desk gray')
     for (const selector of ['.mt-book', '.market-chart', '.mt-activity', mobile ? '.mt-dock' : '.mt-ticket']) {
       expect(style(selector).backgroundColor === white, `${selector} not white`)
-      expect(style(selector).borderTopColor === 'rgb(229, 231, 235)', `${selector} missing dashboard border`)
+      const expectedBorder = selector === '.market-chart' ? 'rgb(229, 231, 235)' : 'rgb(203, 216, 215)'
+      expect(style(selector).borderTopColor === expectedBorder, `${selector} missing its current panel border`)
     }
     expect(chart.querySelector('h2')?.textContent==='Fixture Company','chart missing company title')
-    const pane=chart.querySelector('.market-chart')?.getBoundingClientRect()
+    const pane = chart.querySelector('.market-chart')
     const footerButtons=[...(chart.querySelectorAll('.mc-footer button')??[])]
     expect(Boolean(pane) && footerButtons.length>=8, `chart footer controls missing at ${innerWidth}px`)
     for(const control of footerButtons){
       const label=control.getAttribute('aria-label')||control.textContent||'unlabelled'
+      control.scrollIntoView({block:'center',inline:'nearest'})
+      const bounds=pane?.getBoundingClientRect()
       const r=control.getBoundingClientRect()
-      const inside=Boolean(pane) && r.width>0 && r.height>0 && r.left>=pane.left-.5 && r.right<=pane.right+.5 && r.top>=pane.top-.5 && r.bottom<=pane.bottom+.5
+      const inside=Boolean(bounds) && r.width>0 && r.height>0 && r.left>=bounds.left-.5 && r.right<=bounds.right+.5 && r.top>=bounds.top-.5 && r.bottom<=bounds.bottom+.5
       expect(inside, `footer control clipped at ${innerWidth}px: ${label}`)
       const hit=inside?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null
-      expect(Boolean(hit) && (hit===control || control.contains(hit)), `footer control not hit-testable at ${innerWidth}px: ${label}`)
+      const hitDescription=hit?`${hit.tagName.toLowerCase()}${hit.className?`.${String(hit.className).trim().replace(/\s+/g,'.')}`:''}`:'none'
+      expect(Boolean(hit) && (hit===control || control.contains(hit)), `footer control not hit-testable at ${innerWidth}px: ${label} (hit ${hitDescription}, control ${r.width.toFixed(1)}x${r.height.toFixed(1)} at ${r.left.toFixed(1)},${r.top.toFixed(1)})`)
       expect(control.tabIndex>=0 && Boolean(label.trim()), `footer control not accessible at ${innerWidth}px: ${label}`)
     }
-    if(mobile)expect(Boolean(chart.compareDocumentPosition(book)&Node.DOCUMENT_POSITION_FOLLOWING),'book before chart in DOM')
-    else {
-      expect(book.getBoundingClientRect().right<=chart.getBoundingClientRect().left,'desktop book no longer on left')
+    if(innerWidth<=860)expect(Boolean(chart.compareDocumentPosition(book)&Node.DOCUMENT_POSITION_FOLLOWING),'mobile DOM should place chart before book')
+    if(innerWidth<=1100)expect(chart.getBoundingClientRect().top<book.getBoundingClientRect().top,'tablet/mobile chart should visually precede the book')
+    else expect(book.getBoundingClientRect().right<=chart.getBoundingClientRect().left,'wide desktop book no longer on left')
+    if(!mobile){
       const ticket=document.querySelector('.mt-ticket')
       expect([...ticket.querySelectorAll('input,button,b')].every(el=>el.getBoundingClientRect().right<=ticket.getBoundingClientRect().right),'clipped ticket controls')
     }
@@ -65,7 +70,9 @@ async function scenario(mobile) {
     picker.click();await click('ALT Other Fixture');await wait(()=>document.querySelector('[aria-label="Search stocks, selected ALT"]'));check(localStorage.getItem('stock-playground.market.symbol')==='ALT','selection not remembered')
     document.querySelector('[aria-label="Search stocks, selected ALT"]').click();await click('TEST Fixture Company');await wait(()=>document.querySelector('[aria-label="Search stocks, selected TEST"]'))
     if(mobile)await click('Show depth')
-    const level=await wait(()=>document.querySelector('[aria-label="Set limit price to 11, ask, 4 shares"]'));level.click();const input=await wait(()=>document.querySelector('input[aria-label="Limit price"]'));check(input.value==='11','depth price not applied')
+    const level=await wait(()=>document.querySelector('[aria-label="Set limit price to 11, ask, 4 shares"]'));level.click()
+    if(mobile){check(!document.querySelector('dialog[open]'),'quote selection opened the ticket sheet without explicit Buy/Sell activation');await click('Buy')}
+    const input=await wait(()=>document.querySelector('input[aria-label="Limit price"]'));check(input.value==='11','depth price draft was not preserved')
     if(mobile){await click('×');await click('Hide depth');await click('Sell')}else await click('Sell')
     await click('100%', ticket)
     const qty=await wait(()=>document.querySelector('input[aria-label="Quantity"]'))
@@ -132,7 +139,8 @@ function fixtures() {
     return Response.json(data??null,{status:data==null?404:200})
   }
 }
-const root=process.env.MARKET_DIST ? pathToFileURL(join(process.env.MARKET_DIST,'/')) : new URL('../dist/',import.meta.url), chrome=process.env.CHROME_BIN || 'chromium'
+const root=process.env.MARKET_DIST ? pathToFileURL(join(process.env.MARKET_DIST,'/')) : new URL('../dist/',import.meta.url), chrome=process.env.CHROME_BIN || chromium.executablePath()
+const scratchRoot = process.env.TMPDIR ?? process.cwd()
 const failures=[]
 for(const width of [1440,1024,861,390,320]){
   const mobile=width<=860
@@ -144,7 +152,7 @@ for(const width of [1440,1024,861,390,320]){
     try{if(path==='/investor/market'){const html=await readFile(new URL('index.html',root),'utf8');res.setHeader('content-type','text/html');res.end(html.replace('<head>',`<head><script>(${fixtures})();addEventListener('load',()=>(${scenario})(${mobile}))</script>`))}
     else if(/^\/assets\/[\w.-]+$/.test(path)){res.setHeader('content-type',path.endsWith('.css')?'text/css':'text/javascript');res.end(await readFile(new URL(path.slice(1),root)))}else{res.writeHead(404);res.end()}}catch{res.writeHead(500);res.end()}
   }).listen(0,'127.0.0.1');await once(server,'listening')
-  const profile=await mkdtemp(join(tmpdir(),'stock-market-test-'))
+  const profile=await mkdtemp(join(scratchRoot,'stock-market-test-'))
   try {
     const attempt = spawn(chrome,['--no-sandbox','--disable-gpu','--disable-background-networking','--disable-dev-shm-usage','--no-first-run','--headless',`--user-data-dir=${profile}`,`--window-size=${width},${width===320?640:844}`,'--virtual-time-budget=12000','--dump-dom',`http://127.0.0.1:${server.address().port}/viewport`],{stdio:['ignore','pipe','ignore'],timeout:60000})
     let dom='';attempt.stdout.on('data',d=>dom+=d);await once(attempt,'close')

@@ -7,6 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "browser:install": "playwright install chromium",
+    "test:browser": "npm run build && node tests/task-desk-functional.mjs && node tests/book-keyboard.mjs",
+    "test:market-browser": "npm run build && node tests/market-browser.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -23,6 +26,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "oxlint": "^1.97.0",
+    "playwright": "^1.66.1",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.3"

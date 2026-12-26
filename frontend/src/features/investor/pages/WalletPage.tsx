@@ -231,7 +231,7 @@ export default function WalletPage() {
 
       <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-2">
         <Card title="Add virtual money" icon={WalletIcon}>
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3" role="group" aria-label="Payment method">
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3" role="group" aria-label="Payment method">
             <button
               type="button"
               aria-pressed={method === 'ESewa'}
@@ -252,7 +252,7 @@ export default function WalletPage() {
               type="button"
               aria-pressed={method === 'BankTransfer'}
               onClick={() => setMethod('BankTransfer')}
-              className={`btn ${method === 'BankTransfer' ? 'btn-primary' : 'btn-ghost'} focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600 focus-visible:outline-offset-2`}
+              className={`btn col-span-2 sm:col-span-1 ${method === 'BankTransfer' ? 'btn-primary' : 'btn-ghost'} focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600 focus-visible:outline-offset-2`}
             >
               <Landmark size={16} /> Mock bank transfer
             </button>
@@ -274,20 +274,30 @@ export default function WalletPage() {
             </div>
 
             {method === 'ESewa' && (
-              <div className="rounded-lg bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900">
+              <div className="wallet-sandbox-warning rounded-lg bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900">
                 <p className="font-semibold">Official eSewa ePay sandbox</p>
-                <p className="mt-1">Test IDs: 9711111111, 9711111112, or 9711111113. Password: <b>Test@123</b>; MPIN: <b>1122</b>; token: <b>123456</b>.</p>
                 <p className="mt-1">{paymentProviders.loading ? 'Checking sandbox availability…' : selectedProvider?.message}</p>
-                <a className="mt-1 inline-block underline" href={esewaDocs} target="_blank" rel="noreferrer">Official eSewa sandbox documentation</a>
-                <a className="mt-1 ml-3 inline-block underline" href={esewaSignup} target="_blank" rel="noreferrer">eSewa merchant registration</a>
+                <details className="wallet-setup-help">
+                  <summary>Sandbox login &amp; setup help</summary>
+                  <div className="wallet-setup-details">
+                    <p>Test IDs: 9711111111, 9711111112, or 9711111113. Password: <b>Test@123</b>; MPIN: <b>1122</b>; token: <b>123456</b>.</p>
+                    <a href={esewaDocs} target="_blank" rel="noreferrer">Official eSewa sandbox documentation</a>
+                    <a href={esewaSignup} target="_blank" rel="noreferrer">eSewa merchant registration</a>
+                  </div>
+                </details>
               </div>
             )}
             {method === 'Khalti' && (
-              <div className="rounded-lg bg-violet-50 p-3 text-xs leading-relaxed text-violet-900">
+              <div className="wallet-sandbox-warning rounded-lg bg-violet-50 p-3 text-xs leading-relaxed text-violet-900">
                 <p className="font-semibold">Official Khalti sandbox</p>
-                <p className="mt-1">Test IDs: 9800000000–9800000005. MPIN: <b>1111</b>; OTP: <b>987654</b>.</p>
                 <p className="mt-1">{paymentProviders.loading ? 'Checking sandbox availability…' : selectedProvider?.message}</p>
-                <a className="mt-1 inline-block underline" href={khaltiSignup} target="_blank" rel="noreferrer">Khalti sandbox merchant signup</a>
+                <details className="wallet-setup-help">
+                  <summary>Sandbox login &amp; setup help</summary>
+                  <div className="wallet-setup-details">
+                    <p>Test IDs: 9800000000–9800000005. MPIN: <b>1111</b>; OTP: <b>987654</b>.</p>
+                    <a href={khaltiSignup} target="_blank" rel="noreferrer">Khalti sandbox merchant signup</a>
+                  </div>
+                </details>
               </div>
             )}
             {method === 'BankTransfer' && (
