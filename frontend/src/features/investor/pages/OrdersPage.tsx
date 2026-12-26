@@ -7,10 +7,10 @@ import { useLiveData } from '../../../shared/lib/useLiveData'
 import { num, when } from '../../../shared/lib/format'
 import { AccessibleDialog } from '../../../shared/ui/AccessibleDialog'
 import { Badge, Card, Empty, ErrorNote, Loading } from '../../../shared/ui/parts'
-import { remainingShares, splitOrders } from '../ordersView'
+import { executionAction, remainingShares, splitOrders } from '../ordersView'
 
 export default function OrdersPage() {
-  const { currency, refreshUser, user } = useApp()
+  const { currency, refreshUser } = useApp()
   const orders = useLiveData<Order[]>('/investor/orders', 5000)
   const trades = useLiveData<Trade[]>('/investor/trades', 8000)
   const [error, setError] = useState('')
@@ -187,8 +187,8 @@ export default function OrdersPage() {
                     <td className="td text-right">{trade.quantity}</td>
                     <td className="td text-right">{num(trade.price)}</td>
                     <td className="td text-right">{num(trade.totalValue)}</td>
-                    <td className={`td ${trade.sellerName === (user?.fullName ?? '') ? 'down' : 'up'}`}>
-                      {trade.sellerName === (user?.fullName ?? '') ? 'Sold' : 'Bought'}
+                    <td className={`td ${trade.side === 'Buy' ? 'up' : 'down'}`}>
+                      {executionAction(trade)}
                     </td>
                     <td className="td text-gray-500">{when(trade.tradedAt)}</td>
                   </tr>

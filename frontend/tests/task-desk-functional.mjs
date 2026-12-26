@@ -277,6 +277,8 @@ try {
   assert.ok(await page.getByRole('heading', { name: 'Order history' }).count() === 1)
   assert.ok(await page.getByRole('heading', { name: 'Executions' }).count() === 1)
   assert.ok(await page.getByText('#901', { exact: true }).count() > 0, 'execution ID should be visible')
+  const duplicateNameExecution = page.locator('.task-orders-card table tr').filter({ hasText: '#903' })
+  assert.equal(await duplicateNameExecution.getByRole('cell', { name: 'Bought', exact: true }).count(), 1, 'execution side should use the API side even when buyer and seller names match')
   await page.getByRole('button', { name: 'Manage order 101' }).click()
   await page.getByRole('heading', { name: 'Manage order #101' }).waitFor()
   await page.getByRole('button', { name: 'Review cancellation' }).click()

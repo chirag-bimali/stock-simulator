@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { splitOrders, remainingShares } from '../src/features/investor/ordersView.ts'
+import { splitOrders, remainingShares, executionAction } from '../src/features/investor/ordersView.ts'
 
 const order = (id, status, quantity, filledQuantity) => ({
   id, status, quantity, filledQuantity,
@@ -30,4 +30,23 @@ test('partially filled then cancelled orders remain in history with their fills 
   assert.equal(result.history[0], cancelled)
   assert.equal(result.history[0].filledQuantity, 5)
   assert.equal(remainingShares(cancelled), 7)
+})
+
+test('execution side uses API side when buyer and seller share the same name', () => {
+  const tradeFromApi = {
+    id: 33,
+    stockId: 7,
+    symbol: 'SAME',
+    quantity: 4,
+    price: 2,
+    totalValue: 8,
+    buyerName: 'Alex Kim',
+    sellerName: 'Alex Kim',
+    tradedAt: '2026-12-26T00:00:00Z',
+    side: 'Buy',
+    type: 'Market',
+  }
+
+  assert.equal(executionAction(tradeFromApi), 'Bought')
+  assert.equal(executionAction({ ...tradeFromApi, side: 'Sell' }), 'Sold')
 })

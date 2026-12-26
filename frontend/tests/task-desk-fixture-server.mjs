@@ -32,6 +32,7 @@ function browserFixtures() {
   const executions = [
     { id: 901, stockId: 1, symbol: stock.symbol, quantity: 3, price: 12.5, totalValue: 37.5, buyerName: 'Other Investor', sellerName: user.fullName, tradedAt: '2026-12-24T05:31:00Z', side: 'Sell', type: 'Limit' },
     { id: 902, stockId: 1, symbol: stock.symbol, quantity: 2, price: 12.4, totalValue: 24.8, buyerName: user.fullName, sellerName: 'Other Investor', tradedAt: '2026-12-24T05:29:00Z', side: 'Buy', type: 'Limit' },
+    { id: 903, stockId: 1, symbol: stock.symbol, quantity: 1, price: 12.3, totalValue: 12.3, buyerName: user.fullName, sellerName: user.fullName, tradedAt: '2026-12-24T05:28:00Z', side: 'Buy', type: 'Market' },
   ]
   const publicIpos = [
     {
