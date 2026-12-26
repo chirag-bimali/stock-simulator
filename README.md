@@ -73,6 +73,8 @@ Tables and demo data are created automatically the first time the API starts.
 2. The resting order sets the price; a buy meets the cheapest seller, a sell meets the highest buyer.
 3. Buyers have their cash held while their order waits; cancelling returns it.
 
+For the separate opt-in Python investor fleet, its offline checks and disposable rehearsal requirements, see [Python investors](market_bots/README.md). It does not replace the built-in bots.
+
 ## Bots and candlestick chart
 
 - Price movement comes from real trades only. Four bot accounts trade through the same matching engine every 4 seconds:

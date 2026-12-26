@@ -1,0 +1,19 @@
+{
+  "maker_percent": 20,
+  "regular_percent": 30,
+  "defaults": {
+    "initial_deposit": 10000, "reserve": 2000,
+    "topup": 0, "max_topups": 0,
+    "ipo_shares": 20, "max_position": 80,
+    "order_shares": 4, "order_value": 1000, "max_orders": 4,
+    "max_loss": 1500, "interval": 15, "order_ttl": 180,
+    "snapshot_age": 15, "price_age": 1800
+  },
+  "workers": [
+    {"name":"maker-a", "id":90001, "email":"maker-a@example.invalid", "strategy":"maker"},
+    {"name":"patient-a", "id":90002, "email":"patient-a@example.invalid", "strategy":"long-term", "interval":90},
+    {"name":"trend-a", "id":90003, "email":"trend-a@example.invalid", "strategy":"trend"},
+    {"name":"value-a", "id":90004, "email":"value-a@example.invalid", "strategy":"bargain"},
+    {"name":"occasional-a", "id":90005, "email":"occasional-a@example.invalid", "strategy":"occasional", "interval":120}
+  ]
+}
