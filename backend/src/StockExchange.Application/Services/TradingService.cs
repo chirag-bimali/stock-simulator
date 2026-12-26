@@ -25,7 +25,16 @@ public class TradingService
         _market = market;
     }
 
-    public async Task<PlaceOrderResult> PlaceOrderAsync(int userId, PlaceOrderRequest request)
+    public Task<PlaceOrderResult> PlaceOrderAsync(int userId, PlaceOrderRequest request) =>
+        PlaceOrderCoreAsync(userId, request, strategyParticipantId: null, postOnly: false);
+
+    /// <summary>Places a post-only strategy order for its active fictional-expansion participant.</summary>
+    public Task<PlaceOrderResult> PlaceStrategyOrderAsync(int userId, int strategyParticipantId,
+        PlaceOrderRequest request, bool postOnly = false) =>
+        PlaceOrderCoreAsync(userId, request, strategyParticipantId, postOnly);
+
+    private async Task<PlaceOrderResult> PlaceOrderCoreAsync(int userId, PlaceOrderRequest request,
+        int? strategyParticipantId, bool postOnly)
     {
         var side = ParseSide(request.Side);
         var type = ParseType(request.Type);
@@ -33,15 +42,31 @@ public class TradingService
 
         var outcome = await _db.InTransactionAsync<(PlaceOrderResult? Result, AppProblem? Rejection)>(async () =>
         {
+            if (strategyParticipantId != null) await _db.LockExpansionStrategyAsync();
             await _db.LockOrderBookAsync(request.StockId);
+            var oppositeSide = side == OrderSide.Buy ? OrderSide.Sell : OrderSide.Buy;
+            var oppositeOrders = _db.Orders.Where(o => o.StockId == request.StockId && o.UserId != userId &&
+                o.Side == oppositeSide && (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled));
+            if (type == OrderType.Limit)
+            {
+                var limitPrice = Input.PositiveAmount(request.LimitPrice ?? 0m, "Limit price");
+                oppositeOrders = side == OrderSide.Buy
+                    ? oppositeOrders.Where(order => order.LimitPrice <= limitPrice)
+                    : oppositeOrders.Where(order => order.LimitPrice >= limitPrice);
+            }
+            var walletIds = await oppositeOrders.Select(o => o.UserId).Distinct().ToListAsync();
+            foreach (var walletId in walletIds.Append(userId).Distinct().OrderBy(id => id))
+                await _db.LockWalletAsync(walletId);
+
             (User user, Order order, Stock stock) placement;
             try
             {
-                placement = await PrepareOrderAsync(userId, request, side, type, quantity);
+                placement = await PrepareOrderAsync(userId, request, side, type, quantity, strategyParticipantId);
+                if (postOnly && (type != OrderType.Limit || await WouldCrossAsync(placement.order)))
+                    throw new AppProblem("Post-only quote would immediately trade; no order was placed.", 409);
             }
             catch (AppProblem rejection)
             {
-                // No placement changes yet. Keep the bot round's tracked entities intact.
                 return (null, rejection);
             }
 
@@ -53,13 +78,30 @@ public class TradingService
         return outcome.Result!;
     }
 
+    private async Task<bool> WouldCrossAsync(Order incoming)
+    {
+        var opposite = await _db.Orders.Where(o =>
+            o.StockId == incoming.StockId && o.UserId != incoming.UserId && o.Side != incoming.Side &&
+            (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled)).ToListAsync();
+        return opposite.Any(o => PricesCross(incoming, o));
+    }
+
     private async Task<(User, Order, Stock)> PrepareOrderAsync(int userId, PlaceOrderRequest request,
-        OrderSide side, OrderType type, long quantity)
+        OrderSide side, OrderType type, long quantity, int? strategyParticipantId)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppProblem("User not found.", 404);
         var stock = await _db.Stocks.FirstOrDefaultAsync(s => s.Id == request.StockId && s.IsActive)
                     ?? throw new AppProblem("Stock not found.", 404);
+        var participant = await _db.StrategyParticipants.FirstOrDefaultAsync(p => p.UserId == userId);
+        var isExpansionListing = await _db.ExpansionIpos.AnyAsync(entry => entry.StockId == stock.Id);
+        if (user.IsBot && participant == null && isExpansionListing)
+            throw new AppProblem("Legacy bots cannot trade fictional expansion listings.", 403);
+        if (participant != null && (!isExpansionListing || participant.State != StrategyParticipantState.Active ||
+                                    strategyParticipantId != participant.Id))
+            throw new AppProblem("Expansion participants can trade only their active expansion strategy listings.", 403);
+        if (strategyParticipantId != null && participant?.Id != strategyParticipantId)
+            throw new AppProblem("Strategy order owner does not match the investor.", 403);
 
         var limitPrice = 0m;
         if (type == OrderType.Limit)
@@ -76,6 +118,7 @@ public class TradingService
         {
             UserId = userId,
             StockId = stock.Id,
+            StrategyParticipantId = strategyParticipantId,
             Side = side,
             Type = type,
             Status = OrderStatus.Open,
@@ -318,28 +361,38 @@ public class TradingService
 
     public async Task<OrderView> CancelOrderAsync(int userId, int orderId)
     {
-        var order = await _db.Orders.FirstOrDefaultAsync(o => o.Id == orderId && o.UserId == userId)
-                    ?? throw new AppProblem("Order not found.", 404);
+        var snapshot = await _db.Orders.Where(o => o.Id == orderId && o.UserId == userId)
+            .Select(o => new { o.StockId, o.StrategyParticipantId }).SingleOrDefaultAsync()
+            ?? throw new AppProblem("Order not found.", 404);
 
-        if (order.Status != OrderStatus.Open && order.Status != OrderStatus.PartiallyFilled)
-            throw new AppProblem("This order is already finished and cannot be cancelled.");
-
-        if (order.Side == OrderSide.Buy)
+        return await _db.InTransactionAsync(async () =>
         {
-            // Give the reserved cash for the unfilled part back to the buyer.
-            var unfilled = order.Quantity - order.FilledQuantity;
-            var refund = order.LimitPrice * unfilled;
-            var user = await _db.Users.FirstAsync(u => u.Id == userId);
-            user.WalletBalance += refund;
-            order.ReservedCash = 0;
-        }
+            if (snapshot.StrategyParticipantId != null) await _db.LockExpansionStrategyAsync();
+            await _db.LockOrderBookAsync(snapshot.StockId);
+            await _db.LockWalletAsync(userId);
+            var order = await _db.Orders.FirstOrDefaultAsync(o => o.Id == orderId && o.UserId == userId)
+                        ?? throw new AppProblem("Order not found.", 404);
 
-        order.Status = OrderStatus.Cancelled;
-        order.ClosedAt = BusinessClock.UtcNow;
-        await _db.SaveChangesAsync();
+            if (order.Status != OrderStatus.Open && order.Status != OrderStatus.PartiallyFilled)
+                throw new AppProblem("This order is already finished and cannot be cancelled.");
 
-        var stock = await _db.Stocks.FirstAsync(s => s.Id == order.StockId);
-        return ToView(order, stock.Symbol);
+            if (order.Side == OrderSide.Buy)
+            {
+                // Give the reserved cash for the unfilled part back to the buyer.
+                var unfilled = order.Quantity - order.FilledQuantity;
+                var refund = order.LimitPrice * unfilled;
+                var user = await _db.Users.FirstAsync(u => u.Id == userId);
+                user.WalletBalance += refund;
+                order.ReservedCash = 0;
+            }
+
+            order.Status = OrderStatus.Cancelled;
+            order.ClosedAt = BusinessClock.UtcNow;
+            await _db.SaveChangesAsync();
+
+            var stock = await _db.Stocks.FirstAsync(s => s.Id == order.StockId);
+            return ToView(order, stock.Symbol);
+        });
     }
 
     public async Task<List<OrderView>> GetMyOrdersAsync(int userId, bool openOnly = false)

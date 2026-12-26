@@ -83,3 +83,13 @@ public enum IpoApplicationStatus
     Allotted = 1,
     NotAllotted = 2
 }
+
+/// <summary>Durable lifecycle for opt-in simulated expansion investors.</summary>
+public enum StrategyParticipantState
+{
+    PendingFunding = 0,
+    ReadyToApply = 1,
+    Active = 2,
+    Draining = 3,
+    Stopped = 4
+}

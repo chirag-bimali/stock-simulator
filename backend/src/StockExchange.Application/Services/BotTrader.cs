@@ -31,23 +31,33 @@ public class BotTrader
     /// <summary>One round of bot activity. Runs every few seconds in the background.</summary>
     public async Task RunRoundAsync()
     {
-        var stocks = await _db.Stocks.Where(s => s.IsActive).ToListAsync();
-        var bots = await _db.Users.Where(u => u.IsBot).ToListAsync();
-        if (stocks.Count == 0 || bots.Count == 0) return;
+        var allStocks = await _db.Stocks.Where(s => s.IsActive).ToListAsync();
+        var expansionStockIds = (await _db.ExpansionIpos.Where(entry => entry.StockId != null)
+            .Select(entry => entry.StockId!.Value).ToListAsync()).ToHashSet();
+        var stocks = allStocks.Where(s => !expansionStockIds.Contains(s.Id)).ToList();
+        var bots = await _db.Users
+            .Where(u => u.IsBot && !_db.StrategyParticipants.Any(participant => participant.UserId == u.Id))
+            .ToListAsync();
+        if (allStocks.Count == 0) return;
 
         var today = DateTime.UtcNow.Date;
+
+        // Daily previous-close bookkeeping applies independently of trading-cohort eligibility.
+        foreach (var stock in allStocks.Where(s => s.LastTickedDate < today))
+        {
+            stock.PreviousClose = stock.CurrentPrice;
+            stock.LastTickedDate = today;
+        }
+        if (stocks.Count == 0 || bots.Count == 0)
+        {
+            await _db.SaveChangesAsync();
+            return;
+        }
 
         var maker = bots.FirstOrDefault(b => b.BotStyle == "MarketMaker");
         var momentum = bots.FirstOrDefault(b => b.BotStyle == "Momentum");
         var contrarian = bots.FirstOrDefault(b => b.BotStyle == "Contrarian");
         var noise = bots.FirstOrDefault(b => b.BotStyle == "Noise");
-
-        // A new day starts: today's first price becomes the "previous close".
-        foreach (var stock in stocks.Where(s => s.LastTickedDate < today))
-        {
-            stock.PreviousClose = stock.CurrentPrice;
-            stock.LastTickedDate = today;
-        }
 
         foreach (var stock in stocks)
         {
@@ -200,7 +210,10 @@ public static class BotHoldings
 {
     public static async Task GiveBotsSharesAsync(IAppDatabase db, Stock stock)
     {
-        var bots = await db.Users.Where(u => u.IsBot).ToListAsync();
+        if (await db.ExpansionIpos.AnyAsync(entry => entry.StockId == stock.Id)) return;
+        var bots = await db.Users
+            .Where(u => u.IsBot && !db.StrategyParticipants.Any(participant => participant.UserId == u.Id))
+            .ToListAsync();
         if (bots.Count == 0) return;
 
         // About 5% of the company's shares, split between the bots, with sensible limits.

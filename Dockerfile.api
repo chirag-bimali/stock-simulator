@@ -1,0 +1,11 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY backend/ ./backend/
+RUN dotnet publish backend/src/StockExchange.Api/StockExchange.Api.csproj -c Release -o /out /p:UseAppHost=false
+FROM mcr.microsoft.com/dotnet/aspnet:8.0
+WORKDIR /app
+ENV ASPNETCORE_URLS=http://+:5080
+EXPOSE 5080
+COPY --from=build /out ./
+USER $APP_UID
+ENTRYPOINT ["dotnet", "StockExchange.Api.dll"]

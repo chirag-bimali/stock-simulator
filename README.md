@@ -60,7 +60,7 @@ cd backend && /home/ubuntu/.dotnet/dotnet run --project src/StockExchange.Api
 cd frontend && npm run dev
 ```
 
-For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md).
+For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md). For the isolated Compose database provisioning and gated app-only delivery process, see [Compose deployment operations](docs/COMPOSE_DEPLOYMENT.md).
 
 ## Database
 
@@ -83,6 +83,22 @@ Tables and demo data are created automatically the first time the API starts.
 - Bots appear in the order book and in the trade list like any other user, and the admin Users page marks them with a `bot` tag.
 - The Market page shows a **candlestick chart**: each candle is 30 seconds of trading (open, high, low, close) built from real trades, with a volume bar at the bottom.
   API: `/api/market/stocks/{id}/candles?seconds=30&count=60` (live-follow tail); `/api/market/stocks/{id}/candle-history?seconds=60&count=72&before=<exclusive UTC boundary>` (bounded executed-trade range, including empty slots and a same-stock prior-trade cursor).
+
+### Fictional IPO expansion rehearsal (opt-in, isolated only)
+
+The new expansion worker is **OFF by default** (`FictionalExpansion:Enabled=false`). When explicitly enabled against a private rehearsal database, it submits and opens two reserved fictional IPOs (`FEXP1`, `FEXP2`), provisions five zero-start simulated investors, records one mock `BankTransfer` deposit and ledger entry per investor, then uses the normal application, allotment/refund, and trading services. Default fixture values are 1,000 virtual units per applicant and 60 shares offered at 10 and 12; these are test fixtures, **not approved live funding or trading budgets**. No real company or investment is represented.
+
+The expansion cohort can apply to and trade only its registered fictional IPO listings. Legacy bots and free-grant hooks are excluded from those listings, while expansion participants cannot apply to or trade other stocks or receive grant shares. The five-actor cap includes legacy bots with outstanding strategy orders and reserves slots for applicants; when occupied, new work is deferred without evicting or cancelling legacy orders. A bounded serial scheduler retains healthy, separated post-only maker quotes and uses the ordinary matching engine for directional orders; only matched trades create price points. Admin-only controls: `GET /api/admin/simulated-expansion/status` and `POST /api/admin/simulated-expansion/stop` (the latter drains only expansion-owned strategy orders).
+
+The private regression rehearsal creates a disposable PostgreSQL cluster using a private Unix socket, 8 MB shared buffers, at most 12 connections, and no TCP listener. It does not read API settings or contact a shared database/service:
+
+```bash
+mkdir -p "$HOME/.cache/stock-playground-tests"
+cd backend/tests/FictionalExpansion
+TMPDIR="$HOME/.cache/stock-playground-tests" DOTNET=/path/to/dotnet ./run.sh
+```
+
+Run it only with the intended .NET 8 SDK and local PostgreSQL server tools installed. Do not enable the expansion against a live/shared exchange; no fixture value is a production budget.
 
 ## Wallet deposits (virtual-money sandbox checkouts)
 
@@ -108,7 +124,7 @@ Official sandbox references, test credentials, and merchant signup:
 - eSewa ePay docs: <https://developer.esewa.com.np/pages/Epay>. Merchant registration / sandbox API access: <https://merchant.esewa.com.np/auth/register-merchant>. Test eSewa IDs `9711111111`, `9711111112`, and `9711111113`; password `Test@123`, MPIN `1122`, token `123456`.
 - Khalti KPG-2 docs: <https://docs.khalti.com/khalti-epayment/>. Sandbox merchant signup: <https://develop-admin.khalti.com/#/join/merchant>. Test IDs `9800000000` through `9800000005`, MPIN `1111`, OTP `987654`.
 
-Startup keeps `EnsureCreated` and runs an additive, idempotent PostgreSQL upgrade for the new payment-attempt and settlement tables. It does not alter existing deposit records or enum values. The `backend/tests/PaymentsSandbox/run.sh` rehearsal uses a disposable private PostgreSQL cluster only; it is not a real-provider end-to-end test.
+Startup keeps `EnsureCreated` and runs additive, idempotent PostgreSQL upgrades for the payment-attempt/settlement tables and fictional-expansion tables plus `Orders.StrategyParticipantId`. The upgrades do not rewrite existing deposits, enum values, or other existing rows. The `backend/tests/PaymentsSandbox/run.sh` rehearsal uses a disposable private PostgreSQL cluster only; it is not a real-provider end-to-end test.
 
 ## Mobile and icons
 
