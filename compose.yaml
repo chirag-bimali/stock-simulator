@@ -1,0 +1,67 @@
+name: ${COMPOSE_PROJECT_NAME:?Set unique COMPOSE_PROJECT_NAME}
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
+      POSTGRES_USER: ${DB_USER:?Set DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - selected-db:/var/lib/postgresql
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  api:
+    image: ${API_IMAGE:-stock-playground-api:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_URLS: http://+:5080
+      STOCK_EXCHANGE_DATABASE_CONNECTION_STRING: ${DATABASE_CONNECTION_STRING:?Set explicit DB connection string}
+      STOCK_EXCHANGE_MANAGED_MODE: serve
+      STOCK_EXCHANGE_EXPECTED_DATABASE_ID: ${EXPECTED_DATABASE_ID:?Set expected UUID}
+      STOCK_EXCHANGE_EXPECTED_DATABASE_NAME: ${DB_NAME:?Set DB_NAME}
+    networks: [private]
+    depends_on:
+      db:
+        condition: service_healthy
+  provisioner:
+    image: ${API_IMAGE:-stock-playground-api:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      ASPNETCORE_URLS: http://+:5080
+      STOCK_EXCHANGE_DATABASE_CONNECTION_STRING: ${DATABASE_CONNECTION_STRING:?Set explicit DB connection string}
+      STOCK_EXCHANGE_MANAGED_MODE: ${PROVISION_MODE:?Set initialize-fresh or verify-import}
+      STOCK_EXCHANGE_EXPECTED_DATABASE_ID: ${EXPECTED_DATABASE_ID:?Set expected UUID}
+      STOCK_EXCHANGE_EXPECTED_DATABASE_NAME: ${DB_NAME:?Set DB_NAME}
+    networks: [private]
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: [provisioning]
+  web:
+    image: ${WEB_IMAGE:-stock-playground-web:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: api:5080
+    ports:
+      - "127.0.0.1:${WEB_PORT:?Set verified-free WEB_PORT}:80"
+    networks: [private]
+    depends_on: [api]
+networks:
+  private: {}
+volumes:
+  selected-db:
+    external: true
+    name: ${DB_VOLUME_NAME:?Select an existing, intentionally provisioned external volume}

@@ -3,15 +3,17 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using StockExchange.Application.Services;
+using StockExchange.Api.ManagedCompose;
 using StockExchange.Infrastructure;
 
+var managedSettings = ManagedDatabaseSettings.LoadFromEnvironment();
 var builder = WebApplication.CreateBuilder(args);
 
 // Keep the normal default while honoring standard --urls / ASPNETCORE_URLS configuration.
 builder.WebHost.UseUrls(builder.Configuration["urls"] ?? "http://0.0.0.0:5080");
 
 // ---------- Database: PostgreSQL ----------
-var connectionString = builder.Configuration.GetConnectionString("Default")
+var connectionString = managedSettings?.ConnectionString ?? builder.Configuration.GetConnectionString("Default")
     ?? "Host=127.0.0.1;Port=5432;Database=stock_exchange;Username=stockapp;Password=stockapp";
 builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<StockExchange.Application.IAppDatabase>(sp => sp.GetRequiredService<AppDbContext>());
@@ -54,6 +56,8 @@ var legacyBotsEnabled = builder.Configuration.GetValue("SimulatedMarket:LegacyBo
 var expansionOptions = new FictionalExpansionOptions();
 builder.Configuration.GetSection("FictionalExpansion").Bind(expansionOptions);
 expansionOptions.Validate();
+if (managedSettings is not null && expansionOptions.Enabled)
+    throw new InvalidOperationException("FictionalExpansion:Enabled must be false in managed database mode.");
 builder.Services.AddSingleton(expansionOptions);
 
 // ---------- Official sandbox-only payment providers ----------
@@ -62,13 +66,25 @@ builder.Services.AddSingleton(paymentSettings);
 builder.Services.AddHttpClient<SandboxPaymentService>(client => client.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
-// Background services can be disabled for private rehearsal hosts; production defaults remain unchanged.
-if (legacyBotsEnabled)
-    builder.Services.AddHostedService<BotTraderHostedService>();
-if (builder.Configuration.GetValue("BackgroundWorkers:IpoOpeningEnabled", true))
-    builder.Services.AddHostedService<IpoOpeningHostedService>();
-if (expansionOptions.Enabled)
-    builder.Services.AddHostedService<FictionalExpansionHostedService>();
+// Managed serving only opts into the legacy bot/IPO workers through the managed environment flags.
+// The fictional expansion remains a legacy-only rehearsal feature.
+if (managedSettings is null)
+{
+    // Background services can be disabled for private rehearsal hosts; production defaults remain unchanged.
+    if (legacyBotsEnabled)
+        builder.Services.AddHostedService<BotTraderHostedService>();
+    if (builder.Configuration.GetValue("BackgroundWorkers:IpoOpeningEnabled", true))
+        builder.Services.AddHostedService<IpoOpeningHostedService>();
+    if (expansionOptions.Enabled)
+        builder.Services.AddHostedService<FictionalExpansionHostedService>();
+}
+else
+{
+    if (managedSettings.EnableBotTrader)
+        builder.Services.AddHostedService<BotTraderHostedService>();
+    if (managedSettings.EnableIpoOpening)
+        builder.Services.AddHostedService<IpoOpeningHostedService>();
+}
 
 // ---------- Web API ----------
 builder.Services.AddControllers();
@@ -78,14 +94,37 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// Create the tables on first start and add demo data.
-using (var scope = app.Services.CreateScope())
+// Legacy mode keeps its original EnsureCreated/payment-upgrade/seed startup behavior.
+// Managed init and import modes are one-shot processes; only serve continues to host HTTP.
+if (managedSettings is null)
 {
+    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.EnsureCreatedAsync();
     await PaymentSchemaUpgrade.EnsureCreatedAsync(db);
     await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db);
     await DatabaseSeeder.SeedAsync(db);
+}
+else
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await ManagedDatabaseLifecycle.WaitForDatabaseAsync(db, TimeSpan.FromSeconds(60));
+    var lifecycle = new ManagedDatabaseLifecycle(db, managedSettings);
+    switch (managedSettings.Mode)
+    {
+        case ManagedDatabaseMode.InitializeFresh:
+            await lifecycle.InitializeFreshAsync();
+            return;
+        case ManagedDatabaseMode.VerifyImport:
+            await lifecycle.VerifyImportAsync();
+            return;
+        case ManagedDatabaseMode.Serve:
+            await lifecycle.ValidateReadyAsync();
+            break;
+        default:
+            throw new InvalidOperationException("Unsupported managed database mode.");
+    }
 }
 
 app.UseSwagger();
@@ -111,6 +150,27 @@ app.Use(async (context, next) =>
 
 app.MapControllers();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", time = DateTime.UtcNow }));
+if (managedSettings is not null)
+{
+    app.MapGet("/api/ready", async (AppDbContext db, CancellationToken requestAborted) =>
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            await new ManagedDatabaseLifecycle(db, managedSettings).ValidateReadyAsync(timeout.Token);
+            return Results.Ok(new { status = "ready" });
+        }
+        catch (OperationCanceledException) when (requestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Database not ready");
+        }
+    });
+}
 
 app.Run();
 

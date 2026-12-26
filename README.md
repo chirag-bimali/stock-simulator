@@ -60,7 +60,7 @@ cd backend && /home/ubuntu/.dotnet/dotnet run --project src/StockExchange.Api
 cd frontend && npm run dev
 ```
 
-For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md).
+For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md). For the isolated Compose database provisioning and gated app-only delivery process, see [Compose deployment operations](docs/COMPOSE_DEPLOYMENT.md).
 
 ## Database
 
@@ -124,7 +124,7 @@ Official sandbox references, test credentials, and merchant signup:
 - eSewa ePay docs: <https://developer.esewa.com.np/pages/Epay>. Merchant registration / sandbox API access: <https://merchant.esewa.com.np/auth/register-merchant>. Test eSewa IDs `9711111111`, `9711111112`, and `9711111113`; password `Test@123`, MPIN `1122`, token `123456`.
 - Khalti KPG-2 docs: <https://docs.khalti.com/khalti-epayment/>. Sandbox merchant signup: <https://develop-admin.khalti.com/#/join/merchant>. Test IDs `9800000000` through `9800000005`, MPIN `1111`, OTP `987654`.
 
-Startup keeps `EnsureCreated` and runs an additive, idempotent PostgreSQL upgrade for the new payment-attempt and settlement tables. It does not alter existing deposit records or enum values. The `backend/tests/PaymentsSandbox/run.sh` rehearsal uses a disposable private PostgreSQL cluster only; it is not a real-provider end-to-end test.
+Startup keeps `EnsureCreated` and runs additive, idempotent PostgreSQL upgrades for the payment-attempt/settlement tables and fictional-expansion tables plus `Orders.StrategyParticipantId`. The upgrades do not rewrite existing deposits, enum values, or other existing rows. The `backend/tests/PaymentsSandbox/run.sh` rehearsal uses a disposable private PostgreSQL cluster only; it is not a real-provider end-to-end test.
 
 ## Mobile and icons
 

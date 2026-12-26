@@ -6,6 +6,7 @@ internal static class ExpansionSchemaUpgradeTests
     internal static async Task RunAsync(DbContextOptions<AppDbContext> options)
     {
         await using var db = new AppDbContext(options);
+        await AssertStrategyStyleLengthAsync(db, "fresh EF schema");
         var userCount = await db.Users.CountAsync();
         var stockCount = await db.Stocks.CountAsync();
         var orderCount = await db.Orders.CountAsync();
@@ -25,6 +26,7 @@ internal static class ExpansionSchemaUpgradeTests
         await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db);
         await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db);
         db.ChangeTracker.Clear();
+        await AssertStrategyStyleLengthAsync(db, "additive expansion upgrade");
 
         var schemaColumns = await db.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value"
@@ -47,5 +49,18 @@ internal static class ExpansionSchemaUpgradeTests
             throw new Exception("Repeated additive expansion upgrade must preserve legacy user, wallet, stock, and order data.");
 
         Console.WriteLine("PASS: expansion schema upgrade is additive, idempotent, and preserves existing rehearsal records");
+    }
+
+    private static async Task AssertStrategyStyleLengthAsync(AppDbContext db, string schemaSource)
+    {
+        var actualLength = await db.Database.SqlQuery<int>($"""
+            SELECT coalesce(character_maximum_length, 0)::int AS "Value"
+            FROM information_schema.columns
+            WHERE table_schema = current_schema()
+              AND table_name = 'StrategyParticipants'
+              AND column_name = 'StrategyStyle'
+            """).SingleAsync();
+        if (actualLength != 40)
+            throw new Exception($"{schemaSource} must use StrategyParticipants.StrategyStyle varchar(40), got length {actualLength}.");
     }
 }

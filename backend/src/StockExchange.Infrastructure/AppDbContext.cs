@@ -117,6 +117,7 @@ public class AppDbContext : DbContext, IAppDatabase
         builder.Entity<PaymentSettlement>().HasIndex(p => p.PaymentAttemptId).IsUnique();
         builder.Entity<PaymentSettlement>().HasIndex(p => new { p.Provider, p.ProviderTransactionId }).IsUnique();
         builder.Entity<BankTransferRequest>().Property(r => r.IdempotencyKey).HasMaxLength(128);
+        builder.Entity<StrategyParticipant>().Property(p => p.StrategyStyle).HasMaxLength(40);
         builder.Entity<BankTransferRequest>().HasIndex(r => new { r.UserId, r.IdempotencyKey }).IsUnique();
         builder.Entity<BankTransferRequest>().HasIndex(r => r.DepositId).IsUnique();
         builder.Entity<StrategyParticipant>().HasIndex(p => p.UserId).IsUnique();

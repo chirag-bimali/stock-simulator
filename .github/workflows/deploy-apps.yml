@@ -1,0 +1,61 @@
+name: App-only deployment (explicit cutover gate)
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: production-app-only-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.repository.full_name == github.repository) && vars.APP_ONLY_CUTOVER_APPROVED == 'true' && vars.APP_DEPLOY_DIR != ''
+    environment: production-app-only
+    runs-on: self-hosted
+    steps:
+      - name: Select latest validated main revision
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/${REPOSITORY}/commits/main" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo 'Could not resolve current main SHA' >&2; exit 1; }
+          runs=$(gh api "repos/${REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100")
+          if ! jq -e --arg sha "$sha" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success")] | length > 0' <<<"$runs" >/dev/null; then
+            echo "Refusing main $sha: no successful same-repository CI push run for this exact SHA (including image publication)" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out selected trusted revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.select.outputs.sha }}
+          path: trusted-revision
+      - name: Deploy exact selected main revision
+        env:
+          DEPLOY_DIR: ${{ vars.APP_DEPLOY_DIR }}
+          REVISION: ${{ steps.select.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          test -d "$DEPLOY_DIR" && test -f "$DEPLOY_DIR/.env"
+          test -f trusted-revision/compose.yaml && test -x trusted-revision/ops/compose/update-apps.sh
+          current_main=$(gh api "repos/${REPOSITORY}/commits/main" --jq .sha)
+          if [[ "$current_main" != "$REVISION" ]]; then
+            echo "Refusing superseded deployment: selected $REVISION; current main is $current_main" >&2
+            exit 1
+          fi
+          cd trusted-revision
+          export API_IMAGE="ghcr.io/${OWNER,,}/${REPOSITORY##*/}-api:sha-${REVISION}"
+          export WEB_IMAGE="ghcr.io/${OWNER,,}/${REPOSITORY##*/}-web:sha-${REVISION}"
+          export EXPECTED_SHA="$REVISION"
+          COMPOSE_ENV_FILE="$DEPLOY_DIR/.env" ops/compose/update-apps.sh
