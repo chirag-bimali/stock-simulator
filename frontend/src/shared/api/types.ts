@@ -49,6 +49,7 @@ export interface Trade {
   totalValue: number
   buyerName: string
   sellerName: string
+  side: 'Buy' | 'Sell'
   tradedAt: string
 }
 

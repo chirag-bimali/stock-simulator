@@ -67,6 +67,7 @@ export default function InvestorShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const account = useMarketFeed<User>('/auth/me')
   const [dialog, setDialog] = useState('')
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false)
   const knownBalance = useRef<number | null>(null)
   const refreshAccount = useRef(account.refresh)
   useEffect(() => { refreshAccount.current = account.refresh })
@@ -85,9 +86,20 @@ export default function InvestorShell() {
   const initials = user?.fullName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('') ?? ''
   const market = pathname === '/investor/market'
 
-  function signOut() {
+  function requestSignOut() {
+    setConfirmingSignOut(true)
+  }
+
+  function confirmSignOut() {
+    setDialog('')
+    setConfirmingSignOut(false)
     logout()
     navigate({ to: '/login' })
+  }
+
+  function closeAccount() {
+    setDialog('')
+    setConfirmingSignOut(false)
   }
 
   // The brand and balance are shortcuts outside the page menus. Plain anchors keep
@@ -147,7 +159,7 @@ export default function InvestorShell() {
           </div>
         </header>
 
-        <main className={market ? 'min-w-0 flex-1' : 'min-w-0 flex-1 space-y-4 p-4 sm:space-y-6 sm:p-6'}>
+        <main className={market ? 'app-main app-main-market min-w-0 flex-1' : 'app-main min-w-0 flex-1 space-y-4 sm:space-y-6'}>
           <Outlet />
         </main>
       </div>
@@ -174,14 +186,26 @@ export default function InvestorShell() {
       )}
 
       {dialog === 'account' && (
-        <InvestorDialog id="investor-account-dialog" title="Investor profile" close={() => setDialog('')}>
-          <p className="inv-profile-name">{user?.fullName}</p>
-          <p className="inv-muted">{user?.email} · {user?.role}</p>
-          <button type="button" className="inv-btn" onClick={signOut}>Sign out</button>
-          <section className="inv-notifications" aria-labelledby="inv-notifications-title">
-            <h3 id="inv-notifications-title">Notifications</h3>
-            <MarketNews />
-          </section>
+        <InvestorDialog id="investor-account-dialog" title={confirmingSignOut ? 'Confirm sign out' : 'Investor profile'} close={closeAccount}>
+          {confirmingSignOut ? (
+            <>
+              <p>Sign out of the Stock Playground workspace?</p>
+              <div className="inv-confirm-actions">
+                <button type="button" className="inv-btn" data-inv-focus onClick={() => setConfirmingSignOut(false)}>Stay signed in</button>
+                <button type="button" className="inv-btn inv-btn-danger" onClick={confirmSignOut}>Confirm sign out</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="inv-profile-name">{user?.fullName}</p>
+              <p className="inv-muted">{user?.email} · {user?.role}</p>
+              <button type="button" className="inv-btn" data-inv-focus onClick={requestSignOut}>Sign out</button>
+              <section className="inv-notifications" aria-labelledby="inv-notifications-title">
+                <h3 id="inv-notifications-title">Notifications</h3>
+                <MarketNews />
+              </section>
+            </>
+          )}
         </InvestorDialog>
       )}
     </InvestorAccountContext.Provider>

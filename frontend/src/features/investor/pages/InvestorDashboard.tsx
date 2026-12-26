@@ -24,6 +24,7 @@ export default function InvestorDashboard() {
   return (
     <>
       <StatRow
+        featuredFirst
         items={[
           { label: 'Total worth', value: money(cash + sharesValue, currency.symbol), icon: WalletIcon },
           { label: 'Shares value', value: money(sharesValue, currency.symbol), icon: PieChart },
@@ -38,28 +39,48 @@ export default function InvestorDashboard() {
       />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <Card title="Your holdings" icon={Briefcase} className="xl:col-span-2">
+        <Card title="Your holdings" icon={Briefcase} className="dashboard-holdings-card xl:col-span-2">
           {holdings.length === 0 ? <Empty text="You do not own any shares yet. Try the Market or IPO pages." /> : (
-            <table className="w-full">
-              <thead>
-                <tr>
-                  <th className="th">Stock</th><th className="th text-right">Qty</th><th className="th text-right">Avg buy</th>
-                  <th className="th text-right">Now</th><th className="th text-right">Value</th><th className="th text-right">Profit / loss</th>
-                </tr>
-              </thead>
-              <tbody>
-                {holdings.map((h) => (
-                  <tr key={h.stockId}>
-                    <td className="td font-medium">{h.symbol}</td>
-                    <td className="td text-right">{h.quantity}</td>
-                    <td className="td text-right">{num(h.averageBuyPrice)}</td>
-                    <td className="td text-right">{num(h.currentPrice)}</td>
-                    <td className="td text-right">{num(h.currentValue)}</td>
-                    <td className={`td text-right ${changeClass(h.profitLoss)}`}>{num(h.profitLoss)}</td>
-                  </tr>
+            <>
+              <ul className="dashboard-holdings-mobile grid gap-2 sm:hidden" aria-label="Dashboard holdings">
+                {holdings.map(h => (
+                  <li key={h.stockId} className="dashboard-holding-mobile">
+                    <div className="dashboard-holding-head"><b>{h.symbol}</b><span>{h.companyName}</span></div>
+                    <div className="dashboard-holding-summary">
+                      <p><small>Shares</small><strong>{h.quantity} shares</strong></p>
+                      <p><small>Value</small><strong>{num(h.currentValue)}</strong></p>
+                    </div>
+                    <p className="dashboard-holding-pnl"><span>Profit / loss</span><strong className={changeClass(h.profitLoss)}>{num(h.profitLoss)}</strong></p>
+                    <details className="dashboard-holding-details">
+                      <summary>Price details</summary>
+                      <dl><div><dt>Avg buy</dt><dd>{num(h.averageBuyPrice)}</dd></div><div><dt>Now</dt><dd>{num(h.currentPrice)}</dd></div></dl>
+                    </details>
+                  </li>
                 ))}
-              </tbody>
-            </table>
+              </ul>
+              <div className="hidden overflow-x-auto sm:block">
+                <table className="w-full">
+                  <thead>
+                    <tr>
+                      <th className="th">Stock</th><th className="th text-right">Qty</th><th className="th text-right">Avg buy</th>
+                      <th className="th text-right">Now</th><th className="th text-right">Value</th><th className="th text-right">Profit / loss</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {holdings.map((h) => (
+                      <tr key={h.stockId}>
+                        <td className="td font-medium">{h.symbol}</td>
+                        <td className="td text-right">{h.quantity}</td>
+                        <td className="td text-right">{num(h.averageBuyPrice)}</td>
+                        <td className="td text-right">{num(h.currentPrice)}</td>
+                        <td className="td text-right">{num(h.currentValue)}</td>
+                        <td className={`td text-right ${changeClass(h.profitLoss)}`}>{num(h.profitLoss)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Card>
 

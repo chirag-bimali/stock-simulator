@@ -31,14 +31,20 @@ export function Card({
   )
 }
 
-/** Summary tiles across the top of a dashboard. Two per row on phones, four on wide screens. */
-export function StatRow({ items }: { items: { label: string; value: string; hint?: string; icon?: LucideIcon }[] }) {
+/** Summary tiles across dashboards; callers can opt into a three-column portfolio or feature first value. */
+export function StatRow({ items, columns = 4, featuredFirst = false }: {
+  items: { label: string; value: string; hint?: string; icon?: LucideIcon }[]
+  columns?: 3 | 4
+  featuredFirst?: boolean
+}) {
+  const columnsClass = featuredFirst ? 'xl:grid-cols-5' : columns === 3 ? 'xl:grid-cols-3' : 'xl:grid-cols-4'
   return (
-    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-      {items.map((item) => {
+    <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${columnsClass}`}>
+      {items.map((item, index) => {
         const Icon = item.icon
+        const featured = featuredFirst && index === 0
         return (
-          <div key={item.label} className="card flex items-start gap-3 p-3 sm:p-4">
+          <div key={item.label} className={`card flex items-start gap-3 p-3 sm:p-4 ${featured ? 'col-span-2 xl:col-span-2 border-[#b1e6cf] bg-[#edf6f1]' : ''}`}>
             {Icon && (
               <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 sm:flex">
                 <Icon size={18} />
@@ -46,7 +52,7 @@ export function StatRow({ items }: { items: { label: string; value: string; hint
             )}
             <div className="min-w-0">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 sm:text-xs">{item.label}</p>
-              <p className="mt-1 truncate text-base font-semibold text-gray-900 sm:text-xl">{item.value}</p>
+              <p className={featured ? 'mt-1 truncate text-xl font-bold text-[#103e45] sm:text-2xl' : 'mt-1 truncate text-base font-semibold text-gray-900 sm:text-xl'}>{item.value}</p>
               {item.hint && <p className="mt-0.5 text-[11px] text-gray-500 sm:text-xs">{item.hint}</p>}
             </div>
           </div>

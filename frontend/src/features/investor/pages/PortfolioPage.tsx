@@ -19,6 +19,7 @@ export default function PortfolioPage() {
   return (
     <>
       <StatRow
+        columns={3}
         items={[
           { label: 'Shares value', value: money(data?.totalValue ?? 0, currency.symbol), icon: Wallet },
           { label: 'Profit / loss', value: money(data?.totalProfitLoss ?? 0, currency.symbol), icon: TrendingUp },
@@ -28,26 +29,46 @@ export default function PortfolioPage() {
 
       <Card title="Holdings" icon={PieChart}>
         {holdings.length === 0 ? <Empty text="Nothing here yet. Buy shares or apply for an IPO." /> : (
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className="th">Stock</th><th className="th text-right">Qty</th><th className="th text-right">Avg buy</th>
-                <th className="th text-right">Now</th><th className="th text-right">Value</th><th className="th text-right">Profit / loss</th>
-              </tr>
-            </thead>
-            <tbody>
-              {holdings.map((h) => (
-                <tr key={h.stockId}>
-                  <td className="td"><span className="font-semibold">{h.symbol}</span> <span className="text-gray-500">{h.companyName}</span></td>
-                  <td className="td text-right">{h.quantity}</td>
-                  <td className="td text-right">{num(h.averageBuyPrice)}</td>
-                  <td className="td text-right">{num(h.currentPrice)}</td>
-                  <td className="td text-right">{num(h.currentValue)}</td>
-                  <td className={`td text-right ${changeClass(h.profitLoss)}`}>{num(h.profitLoss)}</td>
-                </tr>
+          <>
+            <ul className="portfolio-holdings-mobile grid gap-2 sm:hidden" aria-label="Portfolio holdings">
+              {holdings.map(h => (
+                <li key={h.stockId} className="portfolio-holding-mobile">
+                  <div className="portfolio-holding-mobile-title">
+                    <b>{h.symbol}</b><span>{h.companyName}</span>
+                  </div>
+                  <dl className="portfolio-holding-facts">
+                    <div><dt>Qty</dt><dd>{h.quantity}</dd></div>
+                    <div><dt>Avg buy</dt><dd>{num(h.averageBuyPrice)}</dd></div>
+                    <div><dt>Now</dt><dd>{num(h.currentPrice)}</dd></div>
+                    <div><dt>Value</dt><dd>{num(h.currentValue)}</dd></div>
+                    <div><dt>Profit / loss</dt><dd className={changeClass(h.profitLoss)}>{num(h.profitLoss)}</dd></div>
+                  </dl>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th className="th">Stock</th><th className="th text-right">Qty</th><th className="th text-right">Avg buy</th>
+                    <th className="th text-right">Now</th><th className="th text-right">Value</th><th className="th text-right">Profit / loss</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {holdings.map((h) => (
+                    <tr key={h.stockId}>
+                      <td className="td"><span className="font-semibold">{h.symbol}</span> <span className="text-gray-500">{h.companyName}</span></td>
+                      <td className="td text-right">{h.quantity}</td>
+                      <td className="td text-right">{num(h.averageBuyPrice)}</td>
+                      <td className="td text-right">{num(h.currentPrice)}</td>
+                      <td className="td text-right">{num(h.currentValue)}</td>
+                      <td className={`td text-right ${changeClass(h.profitLoss)}`}>{num(h.profitLoss)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

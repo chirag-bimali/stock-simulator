@@ -8,8 +8,8 @@
   --ipo-accent: #4f46e5;
   --ipo-accent-soft: #eef2ff;
   --ipo-mono: ui-monospace, Consolas, monospace;
-  max-width: 958px;
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
   color: var(--ipo-ink);
   font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
