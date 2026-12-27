@@ -104,6 +104,7 @@ public class AppDbContext : DbContext, IAppDatabase
     {
         // Unique fields prevent accidental duplicates.
         builder.Entity<User>().HasIndex(u => u.Email).IsUnique();
+        builder.Entity<User>().Property(u => u.IsAutomated).HasDefaultValue(false);
         builder.Entity<Stock>().HasIndex(s => s.Symbol).IsUnique();
         builder.Entity<Setting>().HasKey(s => s.Key);
         builder.Entity<WatchlistItem>().HasIndex(w => new { w.UserId, w.StockId }).IsUnique();

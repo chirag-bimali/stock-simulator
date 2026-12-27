@@ -5,6 +5,8 @@ namespace StockExchange.Application.Contracts;
 // ---------- Users and login ----------
 
 public record RegisterRequest(string FullName, string Email, string Password, string Role);
+public record CreateOfficerRequest(string FullName, string Email, string Password);
+public record AutomatedGrantRequest(decimal Amount, Guid RequestId);
 public record LoginRequest(string Email, string Password);
 
 public record UserView(
@@ -14,7 +16,8 @@ public record UserView(
     string Role,
     decimal WalletBalance,
     DateTime JoinedAt,
-    bool IsBot);
+    bool IsBot,
+    bool IsAutomated = false);
 
 public record LoginResult(string Token, UserView User);
 
@@ -82,7 +85,10 @@ public record PortfolioView(
     decimal TotalValue,
     decimal TotalProfitLoss,
     decimal TotalProfitLossPercent,
-    List<HoldingView> Holdings);
+    List<HoldingView> Holdings,
+    decimal RealizedProfitLoss,
+    decimal UnrealizedProfitLoss,
+    int SalesWithoutCostBasis);
 
 public record WatchlistItemView(int Id, int StockId, string Symbol, string CompanyName, decimal CurrentPrice, decimal ChangePercent);
 

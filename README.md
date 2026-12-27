@@ -2,6 +2,11 @@
 
 A pretend stock exchange for a college project. No real money: every rupee is virtual.
 
+Companies can offer shares through an IPO. Investors can then buy and sell listed shares
+from one another. A trade happens when a buyer and seller agree on price; until then,
+a limit order waits in the order book. See the [project report](docs/PROJECT_REPORT.md)
+for the database diagram and an example showing where the cash goes when only part of an order fills.
+
 ## What is inside
 
 - **backend/** — .NET 8, clean architecture (Domain, Application, Infrastructure, Api) with PostgreSQL
@@ -16,7 +21,15 @@ A pretend stock exchange for a college project. No real money: every rupee is vi
 | Company | `/company` | Submit an IPO application, edit it while not verified, follow its status |
 | Investor | `/investor` | Trade shares, apply for IPOs, wallet, portfolio, watchlist, leaderboard |
 
-## Demo accounts
+Public sign-up offers Investor and Company. To create an exchange officer, sign in
+as Admin and open **Users → Create exchange officer**. The officer can then sign in
+with the email and password you set.
+
+## Local Development demo accounts
+
+These logins are seeded only for an unmanaged API in `Development`. Fresh production
+databases seed the trading bots and one private administrator. For an existing
+deployment, follow [the demo account upgrade](docs/COMPOSE_DEPLOYMENT.md#existing-demo-accounts).
 
 - Admin: `admin@exchange.test` / `admin123`
 - Officer: `officer@exchange.test` / `officer123`
@@ -45,33 +58,62 @@ API: `/api/company/applications` (submit, list, edit), `/api/officer/ipos/{id}/a
 
 ## Running it
 
-Both servers are already running on the `mystic` server:
+**Windows:** Follow the [Windows setup guide](docs/WINDOWS_SETUP.md) for installation and PowerShell commands. For an existing Docker deployment, use the [Compose deployment guide](docs/COMPOSE_DEPLOYMENT.md).
 
-- API: `http://127.0.0.1:5080` (Swagger at `/swagger`)
-- Web app: `http://127.0.0.1:5173`
+**Local development with Bash:** Install the .NET 8 SDK, Node.js 22.12+ with npm, OpenSSL, and PostgreSQL 14+ with its command-line tools. Start PostgreSQL on `127.0.0.1:5432`. Run the following from the repository root.
 
-To start them again from the project folder:
+**1. Create a fresh local database (once).** As a PostgreSQL administrator, create a login and a database it owns. On Linux installations with a `postgres` system user:
 
 ```bash
-# backend
-cd backend && /home/ubuntu/.dotnet/dotnet run --project src/StockExchange.Api
-
-# frontend
-cd frontend && npm run dev
+sudo -u postgres createuser --pwprompt stockapp
+sudo -u postgres createdb --owner=stockapp stock_exchange
 ```
 
-For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md). For the isolated Compose database provisioning and gated app-only delivery process, see [Compose deployment operations](docs/COMPOSE_DEPLOYMENT.md).
+Choose a local password using letters and numbers for the connection string below. Use a separate database for development; don't point these steps at your deployed exchange.
 
-## Database
+**2. Start the API** in the first terminal. Enter the password you just chose when prompted:
 
-PostgreSQL database `stock_exchange`, user `stockapp`, password `stockapp`, on `127.0.0.1:5432`.
-Tables and demo data are created automatically the first time the API starts.
+```bash
+read -rsp 'Local stockapp password: ' db_password; echo
+export ConnectionStrings__Default="Host=127.0.0.1;Port=5432;Database=stock_exchange;Username=stockapp;Password=$db_password"
+unset db_password
+export Jwt__Secret="${Jwt__Secret:-$(openssl rand -hex 32)}"
+export ASPNETCORE_ENVIRONMENT=Development
+export ASPNETCORE_URLS=http://127.0.0.1:5080
+dotnet run --project backend/src/StockExchange.Api --no-launch-profile
+```
+
+The API creates the tables and demo data on first startup. Open <http://127.0.0.1:5080/swagger> to check it. Reuse the same private signing key across restarts to keep existing logins valid.
+
+**3. Start the web app** in a second terminal at the repository root:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open <http://127.0.0.1:5173>. Vite sends `/api` requests to `127.0.0.1:5080`, so keep the API running on that port. To stop, press Ctrl+C in each terminal; the database keeps your data.
+
+## Backend regression tests
+
+From the repository root, run `dotnet test backend/StockExchange.sln` to check order
+refunds (B1), market-order price limits (B2), portfolio realized and unrealized
+P&L (B6), four-decimal average purchase costs (B7), self-crossing limit orders
+(B8), and public officer signup (S1).
+Add `--list-tests` to list the cases without running them.
+
+Run as a non-root user on Linux with .NET 8 and PostgreSQL 14+ server tools
+installed (`pg_config` on PATH). The tests start and remove a private PostgreSQL
+cluster using a Unix socket. No running application, Compose stack, or `.env` is needed.
 
 ## How trading works
 
 1. A buy and a sell order meet in the order book.
 2. The resting order sets the price; a buy meets the cheapest seller, a sell meets the highest buyer.
 3. Buyers have their cash held while their order waits; cancelling returns it.
+   A new limit order is rejected if its price meets or crosses your own open order on the opposite side of the same stock. Your earlier order stays in the book.
+4. A market buy can pay up to 5% above the last price when placed; a market sell can accept up to 5% below it. The exchange reserves cash at the buy ceiling, fills any eligible shares, and releases unused cash immediately. The guard applies to bots and people. Limit orders keep the price their owner sets.
 
 For the separate opt-in Python investor fleet, its offline checks and disposable rehearsal requirements, see [Python investors](market_bots/README.md). It does not replace the built-in bots.
 

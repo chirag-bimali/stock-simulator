@@ -50,7 +50,7 @@ class Journal:
             else:
                 self.data = {}
                 self.save(identity=self.identity, version=1, managed=[], pending=None,
-                          funding=None, deposits_done=0, cursor=0, denied_ipos=[])
+                          cursor=0, denied_ipos=[])
             return self
         except BaseException:
             self.lock.close()

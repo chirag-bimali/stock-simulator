@@ -14,7 +14,7 @@ class ExchangeTests(unittest.TestCase):
     def setUp(self):
         from market_bots.exchange import Exchange
         self.bot = Config.example().workers['maker-a']
-        self.me = dict(id=self.bot['id'], email=self.bot['email'], role='Investor', isBot=False)
+        self.me = dict(id=self.bot['id'], email=self.bot['email'], role='Investor', isBot=False, isAutomated=True)
         self.seen = []
         self.age = 0
         self.redirect = False
@@ -57,7 +57,7 @@ class ExchangeTests(unittest.TestCase):
     def test_only_named_investor_can_mutate(self):
         self.api.verify()
         self.assertEqual(self.seen[-1], ('GET', '/api/auth/me', 'Bearer fixture-token'))
-        for field, value in [('role', 'Officer'), ('email', 'other@example.invalid'), ('id', 3), ('isBot', True)]:
+        for field, value in [('role', 'Officer'), ('email', 'other@example.invalid'), ('id', 3), ('isBot', True), ('isAutomated', False)]:
             old = self.me[field]
             self.me[field] = value
             with self.assertRaises(ValueError):
@@ -66,7 +66,7 @@ class ExchangeTests(unittest.TestCase):
         self.assertNotIn('/api/investor/orders', [p for _, p, _ in self.seen])
 
     def test_no_privileged_or_absolute_routes(self):
-        for path in ('admin/users', '//elsewhere', 'auth/register', 'investor/../officer/ipos', 'investor/ipos/1/allot'):
+        for path in ('investor/wallet/deposit', 'admin/users', '//elsewhere', 'auth/register', 'investor/../officer/ipos', 'investor/ipos/1/allot'):
             with self.assertRaises(ValueError):
                 self.api.post(path, {}, lambda: None)
         self.assertEqual(self.seen, [])

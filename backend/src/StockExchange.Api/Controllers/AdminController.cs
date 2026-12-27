@@ -42,11 +42,32 @@ public class AdminController : ControllerBase
         return await _admin.GetUsersAsync();
     }
 
+    [HttpPost("officers")]
+    public async Task<UserView> CreateOfficer(CreateOfficerRequest request, [FromServices] AccountService accounts)
+    {
+        EnsureAdmin();
+        return await accounts.CreateOfficerAsync(request);
+    }
+
     [HttpPost("users/{id:int}/role")]
     public async Task<UserView> ChangeRole(int id, UpdateUserRoleRequest request)
     {
         EnsureAdmin();
         return await _admin.ChangeUserRoleAsync(id, request);
+    }
+
+    [HttpPost("users/{id:int}/automated")]
+    public async Task<UserView> MarkAutomated(int id)
+    {
+        EnsureAdmin();
+        return await _admin.MarkAutomatedAsync(id);
+    }
+
+    [HttpPost("users/{id:int}/grants")]
+    public async Task<DepositView> Grant(int id, AutomatedGrantRequest request, [FromServices] WalletService wallet)
+    {
+        EnsureAdmin();
+        return await wallet.GrantAutomatedFundsAsync(User.GetUserId(), id, request);
     }
 
     [HttpPost("stocks")]

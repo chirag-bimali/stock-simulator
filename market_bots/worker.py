@@ -7,7 +7,7 @@ import random
 import time
 
 from .exchange import Exchange, HttpFailure
-from .fleet import Config, LIMITS, integer
+from .fleet import Config, integer
 from .store import Journal, quota
 from .policy import Account, amount, by_id, loss_basis, prices, shares
 
@@ -66,8 +66,6 @@ class Worker:
         if basis != self.data.get('basis'):
             self.journal.save(basis=basis)
         application = self.next_application(account)
-        if self.fund(account):
-            return 'deposit confirmed'
         if application is not None:
             return self.apply(application)
         return self.trade(account)
@@ -165,63 +163,9 @@ class Worker:
         return 'quarantined' if self.quarantined() else 'stopped'
 
     def quarantined(self):
-        return self.data['pending'] is not None or self.data.get('funding_stop', False)
-
-    def fund(self, account):
-        payment = self.data['funding']
-        done = integer(self.data['deposits_done'], 0, 1 + LIMITS['max_topups'][1])
-        key = f"python-investor-{self.bot['id']}-deposit-{done}"
-        if payment is None:
-            if done == 0:
-                value = self.bot['initial_deposit']
-            elif account.cash < self.bot['reserve'] and done <= self.bot['max_topups']:
-                value = self.bot['topup']
-            else:
-                return False
-            # Sequence and amount are fixed before attempting POST, even on timeout.
-            payment = {'method': 'BankTransfer', 'amount': value, 'idempotencyKey': key}
-            self.journal.save(funding=payment, funding_after=max(account.deposits, default=0))
-        if (not isinstance(payment, dict) or set(payment) != {'amount', 'method', 'idempotencyKey'}
-                or payment['method'] != 'BankTransfer' or payment['idempotencyKey'] != key
-                or done > LIMITS['max_topups'][1]):
-            raise ValueError('invalid persisted funding intent')
-        integer(payment['amount'], *LIMITS['initial_deposit'])
-        prior_id = integer(self.data.get('funding_after'), 0, 2147483647)
-
-        sent = False
-
-        def before_send():
-            nonlocal sent
-            self.guard()
-            sent = True
-
-        try:
-            receipt = self.api.post('investor/wallet/deposit', payment, before_send)
-            self.check_deposit(payment, receipt, prior_id)
-        except HttpFailure as exc:
-            if exc.path == 'investor/wallet/deposit' and exc.status == 409:
-                self.journal.save(funding_stop=True)
-            raise
-        except (KeyError, TypeError, ValueError) as exc:
-            # A timeout is replayable with this exact key. An inconsistent success
-            # response is not evidence that funding completed; keep the intent for review.
-            if sent:
-                self.journal.save(funding_stop=True)
-            raise ValueError('funding not confirmed') from exc
-        self.journal.save(funding=None, funding_after=None, deposits_done=done + 1)
-        return True
-
-    def check_deposit(self, payment, receipt, prior_id):
-        oid = integer(receipt['id'], prior_id + 1, 2147483647)
-        ref = receipt['referenceId']
-        if (receipt['method'] != 'BankTransfer' or receipt['status'] != 'Completed'
-                or amount(receipt['amount']) != payment['amount'] or not isinstance(ref, str) or not ref.strip()):
-            raise ValueError('invalid deposit receipt')
-        deposits = by_id(self.api.get('investor/wallet')['deposits'])
-        entry = deposits[oid]
-        if (entry['referenceId'] != ref or entry['method'] != receipt['method'] or
-                entry['status'] != receipt['status'] or amount(entry['amount']) != payment['amount']):
-            raise ValueError('receipt does not match investor wallet')
+        # Never replay an unresolved funding intent from an older worker.
+        return (self.data['pending'] is not None or self.data.get('funding') is not None
+                or self.data.get('funding_stop', False))
 
 
 def main():

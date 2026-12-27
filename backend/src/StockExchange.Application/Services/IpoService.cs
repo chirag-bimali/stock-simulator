@@ -419,9 +419,9 @@ public class IpoService
             }
             else
             {
-                var oldValue = holding.AverageBuyPrice * holding.Quantity;
+                holding.AverageBuyPrice = Holding.AverageAfterPurchase(holding.Quantity, holding.AverageBuyPrice,
+                    application.SharesAllotted, application.SharesAllotted * ipo.PricePerShare);
                 holding.Quantity += application.SharesAllotted;
-                holding.AverageBuyPrice = Math.Round((oldValue + application.SharesAllotted * ipo.PricePerShare) / holding.Quantity, 2);
             }
         }
 

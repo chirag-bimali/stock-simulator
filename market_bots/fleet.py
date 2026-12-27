@@ -5,8 +5,7 @@ from pathlib import Path
 import re
 
 LIMITS = {
-    'initial_deposit': (1, 1000000000), 'reserve': (0, 1000000000),
-    'topup': (0, 1000000000), 'max_topups': (0, 1000),
+    'reserve': (0, 1000000000),
     'ipo_shares': (0, 1000000), 'max_position': (1, 1000000),
     'order_shares': (1, 1000000), 'order_value': (1, 1000000000),
     'max_orders': (1, 100), 'max_loss': (1, 1000000000),
@@ -47,8 +46,6 @@ class Config:
                 raise ValueError('duplicate identity')
             if bot['strategy'] not in {'maker', 'long-term', 'trend', 'bargain', 'occasional'}:
                 raise ValueError('unknown strategy')
-            if bool(bot['topup']) != bool(bot['max_topups']):
-                raise ValueError('set both topup and max_topups or neither')
             self.workers[name] = bot
             emails.add(email)
             ids.add(uid)

@@ -11,6 +11,7 @@ public class User
 
     /// <summary>True for the simulated traders that keep the market moving.</summary>
     public bool IsBot { get; set; }
+    public bool IsAutomated { get; set; } // Dedicated external worker; never a built-in trading strategy.
 
     /// <summary>How a bot trades: "MarketMaker", "Momentum", "Contrarian" or "Noise".</summary>
     public string BotStyle { get; set; } = "";

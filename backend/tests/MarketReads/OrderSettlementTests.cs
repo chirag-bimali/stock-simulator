@@ -23,7 +23,7 @@ internal static class OrderSettlementTests
     internal static async Task RunAsync(string privateConnection)
     {
         var failures = new List<string>();
-        foreach (var scenario in new[] { "empty", "partial", "full", "multi", "overdraft", "missing", "finalsave", "bot", "normalbot", "limit", "overlap" })
+        foreach (var scenario in new[] { "empty", "partial", "full", "multi", "overdraft", "missing", "finalsave", "bot", "normalbot", "limit", "overlap", "refund", "band" })
         {
             var connection = new NpgsqlConnectionStringBuilder(privateConnection) { Database = "settlement_" + scenario, Pooling = false };
             var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection.ConnectionString).Options;
@@ -40,6 +40,63 @@ internal static class OrderSettlementTests
     }
 
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    private static async Task CheckMarketBand(DbContextOptions<AppDbContext> options)
+    {
+        await using var db = new AppDbContext(options);
+        var engine = new TradingService(db, new MarketService(db));
+        // A cheap fill must not shift the floor or ceiling mid-order.
+        await engine.PlaceOrderAsync(2, new(1, "Sell", "Limit", 1, 10.50m));
+        var highAsk = await engine.PlaceOrderAsync(2, new(1, "Sell", "Limit", 1, 10.51m));
+        var buy = await engine.PlaceOrderAsync(1, new(1, "Buy", "Market", 2, null));
+        Equal(1L, buy.Order.FilledQuantity, "buy fills at the ceiling but not a paisa above");
+        Equal(10.50m, buy.Order.FilledAmount, "only the eligible ask executes");
+        await engine.CancelOrderAsync(2, highAsk.Order.Id);
+
+        // Last trade was 10.50; 95% is 9.975, so the floor is 9.98.
+        await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 1, 9.98m));
+        var lowBid = await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 1, 9.97m));
+        var sell = await engine.PlaceOrderAsync(2, new(1, "Sell", "Market", 2, null));
+        Equal(1L, sell.Order.FilledQuantity, "sell fills at the floor but not a paisa below");
+        Equal(9.98m, sell.Order.FilledAmount, "only the eligible bid executes");
+        await engine.CancelOrderAsync(1, lowBid.Order.Id);
+        Equal(40m - 10.50m - 9.98m, await db.Users.Where(u => u.Id == 1).Select(u => u.WalletBalance).SingleAsync(),
+            "only actual fills are charged");
+        var extreme = await engine.PlaceOrderAsync(2, new(1, "Sell", "Limit", 1, 9000m));
+        var blocked = await engine.PlaceOrderAsync(1, new(1, "Buy", "Market", 1, null));
+        Equal("Cancelled", blocked.Order.Status, "market buy cannot take an extreme ask");
+        Equal(9.98m, await db.Stocks.Select(s => s.CurrentPrice).SingleAsync(), "blocked order cannot move the price");
+        Equal(OrderStatus.Open, await db.Orders.Where(o => o.Id == extreme.Order.Id).Select(o => o.Status).SingleAsync(), "ask remains open");
+    }
+
+    private static async Task CheckLimitRefund(DbContextOptions<AppDbContext> options)
+    {
+        await using var db = new AppDbContext(options);
+        var engine = new TradingService(db, new MarketService(db));
+        try
+        {
+            await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 3, 10.001m));
+            throw new Exception("Accepted a fractional-paisa price");
+        }
+        catch (AppProblem ex) when (ex.StatusCode == 400 && ex.Message.Contains("decimal places")) { }
+        Equal(0, await db.Orders.CountAsync(), "invalid price leaves no order");
+        Equal(40m, await db.Users.Select(u => u.WalletBalance).SingleAsync(), "invalid price leaves cash untouched");
+
+        var placed = await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 3, 10.01m));
+        db.ChangeTracker.Clear();
+        await engine.CancelOrderAsync(1, placed.Order.Id);
+        Equal(40m, await db.Users.Select(u => u.WalletBalance).SingleAsync(), "unfilled cancellation restores original balance");
+
+        // Historical row: the stored price times unfilled shares differs from the actual hold.
+        var old = new Order { UserId = 1, StockId = 1, Side = OrderSide.Buy, Type = OrderType.Limit,
+            Quantity = 10, FilledQuantity = 4, Status = OrderStatus.PartiallyFilled, LimitPrice = 1.2346m, ReservedCash = 7.4073m };
+        db.Orders.Add(old);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await engine.CancelOrderAsync(1, old.Id);
+        Equal(47.4073m, await db.Users.Select(u => u.WalletBalance).SingleAsync(), "legacy cancellation returns exact stored reserve");
+        Equal(0m, await db.Orders.Where(o => o.Id == old.Id).Select(o => o.ReservedCash).SingleAsync(), "legacy reserve cleared");
+    }
 
     private sealed class PauseBeforeCommit : DbTransactionInterceptor
     {
@@ -110,12 +167,12 @@ internal static class OrderSettlementTests
             holding.AverageBuyPrice), "sole remaining holding belongs to buyer");
     }
 
-    private static async Task RunCase(string scenario, DbContextOptions<AppDbContext> options)
+    internal static async Task RunCase(string scenario, DbContextOptions<AppDbContext> options)
     {
         // Each case owns a database inside run.sh's disposable socket-only cluster.
-        decimal cash = scenario switch { "normalbot" => 0, "bot" => 1000, "full" => 50, _ => 40 };
+        decimal cash = scenario switch { "normalbot" => 0, "bot" => 1000, "overlap" or "refund" or "band" or "limit" or "overdraft" => 40, _ => 50 };
         var asks = scenario switch {
-            "partial" => new[] { 12m }, "full" => new[] { 12m }, "multi" => new[] { 12m, 8m, 8m },
+            "partial" => new[] { 10.5m }, "full" => new[] { 10.5m }, "multi" => new[] { 10.5m, 8m, 8m },
             "missing" => new[] { 8m, 9m }, "overdraft" => new[] { 8m, 20m },
             "bot" or "finalsave" or "limit" => new[] { 8m }, _ => Array.Empty<decimal>() };
         await using (var seed = new AppDbContext(options))
@@ -134,15 +191,25 @@ internal static class OrderSettlementTests
                 if (scenario != "bot" && !(scenario == "missing" && i == 1))
                     seed.Holdings.Add(new Holding { UserId = i + 2, StockId = 1, Quantity = quantity });
             }
-            if (scenario == "overlap")
+            if (scenario is "overlap" or "band")
             {
                 seed.Users.Add(new User { Id = 2, Email = "seller" });
-                seed.Holdings.Add(new Holding { UserId = 2, StockId = 1, Quantity = 1 });
+                seed.Holdings.Add(new Holding { UserId = 2, StockId = 1, Quantity = scenario == "band" ? 4 : 1 });
             }
             await seed.SaveChangesAsync();
             if (scenario == "finalsave") await seed.Database.ExecuteSqlRawAsync("""
                 ALTER TABLE "Trades" ADD CONSTRAINT reject_test_fill CHECK (false)
                 """);
+        }
+        if (scenario == "band")
+        {
+            await CheckMarketBand(options);
+            return;
+        }
+        if (scenario == "refund")
+        {
+            await CheckLimitRefund(options);
+            return;
         }
         if (scenario == "overlap")
         {
@@ -199,13 +266,13 @@ internal static class OrderSettlementTests
             Equal(true, holdings.All(h => h.UserId != 1), "no buyer holding");
             Equal(scenario switch { "bot" => 0L, "overdraft" => 4L, _ => 1L }, holdings.Sum(h => h.Quantity), "seller shares unchanged");
             Equal(true, users.Any(u => u.Email == "after-rollback"), "subsequent write persisted");
-            Equal(scenario switch { "overdraft" => "Not enough cash at the execution price.",
+            Equal(scenario switch { "overdraft" => $"Not enough cash. You need {42m:N2} for this order.",
                 "finalsave" => "constraint", _ => "Seller does not own these shares." }, rejection, "reason for rollback");
             return;
         }
         var buy = orders.First();
         long filled = scenario == "full" ? 4 : asks.Length;
-        decimal cost = scenario == "full" ? 48 : asks.Sum();
+        decimal cost = scenario == "full" ? 42 : asks.Sum();
         decimal hold = scenario == "limit" ? 30 : 0;
         Equal(cash - cost - hold, users[0].WalletBalance, "buyer wallet");
         Equal(hold, buy.ReservedCash, "remaining reserve");
@@ -213,7 +280,7 @@ internal static class OrderSettlementTests
         Equal(scenario == "limit" ? OrderStatus.PartiallyFilled : filled == 0 ? OrderStatus.Cancelled : OrderStatus.Filled, buy.Status, "status");
         Equal(scenario != "limit", buy.ClosedAt != null, "closed timestamp");
         Equal(filled, holdings.Sum(h => h.Quantity), "shares conserved");
-        if (filled > 0) Equal((1, filled, Math.Round(cost / filled, 2)), (holdings.Single().UserId, holdings.Single().Quantity, holdings.Single().AverageBuyPrice), "buyer position");
+        if (filled > 0) Equal((1, filled, Math.Round(cost / filled, 4)), (holdings.Single().UserId, holdings.Single().Quantity, holdings.Single().AverageBuyPrice), "buyer position");
         Equal(true, orders.Skip(1).All(o => o.Status == OrderStatus.Filled), "resting sells filled");
         Equal(cost, users.Skip(1).Sum(u => u.WalletBalance), "seller proceeds");
         Equal(asks.Length * 2, ledger.Count, "ledger rows"); Equal(-cost, ledger.Where(l => l.UserId == 1).Sum(l => l.Amount), "buyer ledger debit");

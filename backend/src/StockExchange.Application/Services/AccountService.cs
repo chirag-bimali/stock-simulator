@@ -22,19 +22,30 @@ public class AccountService
 
     public async Task<LoginResult> RegisterAsync(RegisterRequest request)
     {
-        var fullName = Input.RequiredText(request.FullName, "Full name");
-        var email = Input.RequiredText(request.Email, "Email").ToLowerInvariant();
-        var password = Input.RequiredText(request.Password, "Password");
+        var role = string.Equals(request.Role, "Company", StringComparison.OrdinalIgnoreCase)
+            ? UserRole.Company : UserRole.Investor;
+        var bonus = BusinessClock.SignupBonusEnabled ? SignupBonus : 0m;
+        var user = await CreateUserAsync(request.FullName, request.Email, request.Password, role, bonus);
+        return BuildLoginResult(user);
+    }
+
+    public async Task<UserView> CreateOfficerAsync(CreateOfficerRequest request)
+    {
+        var user = await CreateUserAsync(request.FullName, request.Email, request.Password, UserRole.Officer, 0m);
+        return ToView(user);
+    }
+
+    private async Task<User> CreateUserAsync(string name, string emailAddress, string rawPassword, UserRole role, decimal signupBonus)
+    {
+        var fullName = Input.RequiredText(name, "Full name");
+        var email = Input.RequiredText(emailAddress, "Email").ToLowerInvariant();
+        var password = Input.RequiredText(rawPassword, "Password");
         if (password.Length < 6)
             throw new AppProblem("Password must be at least 6 characters long.");
 
         if (await _db.Users.AnyAsync(u => u.Email == email))
             throw new AppProblem("An account with this email already exists.");
 
-        // Anyone can sign up as an investor or an officer. The admin is created at startup only.
-        var role = ParsePublicRole(request.Role);
-
-        var signupBonus = BusinessClock.SignupBonusEnabled ? SignupBonus : 0m;
         var passwordHash = BusinessClock.PasswordWorkFactor is int workFactor
             ? BCrypt.Net.BCrypt.HashPassword(password, workFactor)
             : BCrypt.Net.BCrypt.HashPassword(password);
@@ -56,7 +67,7 @@ public class AccountService
             await _db.SaveChangesAsync();
         }
 
-        return BuildLoginResult(user);
+        return user;
     }
 
     public async Task<LoginResult> LoginAsync(LoginRequest request)
@@ -77,20 +88,10 @@ public class AccountService
     }
 
     public UserView ToView(User user) =>
-        new(user.Id, user.FullName, user.Email, user.Role.ToString(), user.WalletBalance, user.JoinedAt, user.IsBot);
+        new(user.Id, user.FullName, user.Email, user.Role.ToString(), user.WalletBalance, user.JoinedAt, user.IsBot, user.IsAutomated);
 
     private LoginResult BuildLoginResult(User user) =>
         new(_tokens.CreateToken(user.Id, user.Email, user.Role.ToString()), ToView(user));
-
-    private static UserRole ParsePublicRole(string? roleText)
-    {
-        // "Admin" is never handed out by the public signup form.
-        if (string.Equals(roleText, "Officer", StringComparison.OrdinalIgnoreCase))
-            return UserRole.Officer;
-        if (string.Equals(roleText, "Company", StringComparison.OrdinalIgnoreCase))
-            return UserRole.Company;
-        return UserRole.Investor;
-    }
 
     private void AddWelcomeLedgerEntry(User user)
     {

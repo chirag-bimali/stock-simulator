@@ -125,16 +125,35 @@ static async Task CheckFreshInitializationIsBoundedToOneKnownEmptyTarget(string 
     await using (var db = new AppDbContext(options))
     {
         var lifecycle = new ManagedDatabaseLifecycle(db, settings);
-        await lifecycle.InitializeFreshAsync();
+        var privatePassword = Guid.NewGuid().ToString("N");
+        await lifecycle.InitializeFreshAsync(privatePassword);
         await lifecycle.ValidateReadyAsync();
 
-        Equal(9, await db.Users.CountAsync(), "fresh seed users");
+        Equal(4, await db.Users.CountAsync(user => user.IsBot), "fresh trading bots");
+        var admin = await db.Users.SingleAsync(user => !user.IsBot);
+        Equal(UserRole.Admin, admin.Role, "only human seed is the administrator");
+        Equal(true, BCrypt.Net.BCrypt.Verify(privatePassword, admin.PasswordHash), "private admin password");
         Equal(5, await db.Stocks.CountAsync(), "fresh seed stocks");
         Equal(20, await db.Holdings.CountAsync(), "fresh seed bot holdings");
 
-        await ExpectThrowsAsync<InvalidOperationException>(() => lifecycle.InitializeFreshAsync(),
+        await ExpectThrowsAsync<InvalidOperationException>(() => lifecycle.InitializeFreshAsync(privatePassword),
             "fresh initialization must reject a second run against an initialized target");
-        Equal(9, await db.Users.CountAsync(), "second initialization must not duplicate users");
+        Equal(5, await db.Users.CountAsync(), "second initialization must not duplicate users");
+
+        admin.PasswordHash = BCrypt.Net.BCrypt.HashPassword("admin123");
+        var officer = new User { Email = "officer@exchange.test", FullName = "Legacy officer", Role = UserRole.Officer,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("officer123") };
+        db.Users.Add(officer);
+        await db.SaveChangesAsync();
+        await ExpectThrowsAsync<InvalidOperationException>(() => DatabaseSeeder.CheckDemoPasswordsAsync(db, false, null),
+            "production serving must refuse legacy demo passwords");
+        await DatabaseSeeder.CheckDemoPasswordsAsync(db, true, privatePassword);
+        await db.Entry(admin).ReloadAsync();
+        await db.Entry(officer).ReloadAsync();
+        Equal(true, BCrypt.Net.BCrypt.Verify(privatePassword, admin.PasswordHash), "legacy admin can log in privately");
+        Equal(false, BCrypt.Net.BCrypt.Verify("officer123", officer.PasswordHash), "legacy officer demo login retired");
+        await DatabaseSeeder.CheckDemoPasswordsAsync(db, true, null);
+        await DatabaseSeeder.CheckDemoPasswordsAsync(db, false, null);
     }
 
     Console.WriteLine("PASS: initialize-fresh initializes only an empty target, seeds it once, and records identity");

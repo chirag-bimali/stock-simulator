@@ -5,8 +5,6 @@ import { useLiveData } from '../../../shared/lib/useLiveData'
 import { money } from '../../../shared/lib/format'
 import { Card, Empty, Loading } from '../../../shared/ui/parts'
 
-// Leaderboard: investors ranked by total worth (cash + shares).
-
 export default function LeaderboardPage() {
   const { user, currency } = useApp()
   const board = useLiveData<LeaderboardRow[]>('/investor/leaderboard', 8000)
@@ -16,12 +14,13 @@ export default function LeaderboardPage() {
 
   return (
     <Card title="Investor leaderboard" icon={Trophy}>
+      <p className="mb-3 text-sm text-gray-600">Score is cash plus the current value of shares, minus completed mock bank deposits.</p>
       {rows.length === 0 ? <Empty text="No investors yet." /> : (
         <table className="w-full">
           <thead>
             <tr>
               <th className="th">#</th><th className="th">Investor</th><th className="th text-right">Cash</th>
-              <th className="th text-right">Shares</th><th className="th text-right">Total worth</th>
+              <th className="th text-right">Shares</th><th className="th text-right">Score</th>
             </tr>
           </thead>
           <tbody>
@@ -31,7 +30,7 @@ export default function LeaderboardPage() {
                 <td className="td">{row.fullName}{row.userId === user?.id ? ' (you)' : ''}</td>
                 <td className="td text-right">{money(row.cash, currency.symbol)}</td>
                 <td className="td text-right">{money(row.sharesValue, currency.symbol)}</td>
-                <td className="td text-right font-semibold">{money(row.totalWealth, currency.symbol)}</td>
+                <td className="td text-right font-semibold">{money(row.score, currency.symbol)}</td>
               </tr>
             ))}
           </tbody>

@@ -12,5 +12,7 @@ public class Trade
     public long Quantity { get; set; }
     public decimal Price { get; set; }
     public decimal TotalValue { get; set; }
+    // Older fills can lack this snapshot, particularly on imported exchanges.
+    public decimal? SellerAverageBuyPrice { get; set; }
     public DateTime TradedAt { get; set; } = BusinessClock.UtcNow;
 }

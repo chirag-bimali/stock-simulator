@@ -234,11 +234,13 @@ public sealed class SandboxPaymentService
         (await _wallet.GetOpenPaymentAttemptsAsync(userId))
         .Select(a => WalletService.ToAttemptView(a, MaxStatusChecks)).ToList();
 
-    private async Task<PaymentAttempt> CreateAttemptAsync(int userId, PaymentProvider provider, string orderId,
-        string? providerReference, long amountPaisa)
+    private Task<PaymentAttempt> CreateAttemptAsync(int userId, PaymentProvider provider, string orderId,
+        string? providerReference, long amountPaisa) => _db.InTransactionAsync(async () =>
     {
-        if (!await _db.Users.AnyAsync(u => u.Id == userId))
-            throw new AppProblem("User not found.", 404);
+        await _db.LockWalletAsync(userId);
+        var automated = await _db.Users.Where(u => u.Id == userId).Select(u => (bool?)u.IsAutomated).SingleOrDefaultAsync()
+            ?? throw new AppProblem("User not found.", 404);
+        if (automated) throw new AppProblem("An admin must fund this automated investor.", 403);
         var now = BusinessClock.UtcNow;
         var attempt = new PaymentAttempt
         {
@@ -254,7 +256,7 @@ public sealed class SandboxPaymentService
         _db.PaymentAttempts.Add(attempt);
         await _db.SaveChangesAsync();
         return attempt;
-    }
+    });
 
     private async Task<PaymentAttempt> ReserveStatusCheckAsync(int userId, int paymentAttemptId)
     {
@@ -386,7 +388,7 @@ public sealed class SandboxPaymentService
     {
         if (amount <= 0)
             throw new AppProblem("Amount must be greater than zero.");
-        if (amount > long.MaxValue / 100m)
+        if (amount > Input.MaxMoney)
             throw new AppProblem("Provider payment amount is too large.");
         var paisa = amount * 100m;
         if (decimal.Truncate(paisa) != paisa || paisa < 1 || paisa > long.MaxValue)

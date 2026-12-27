@@ -25,6 +25,8 @@ services:
       ASPNETCORE_URLS: http://+:5080
       STOCK_EXCHANGE_DATABASE_CONNECTION_STRING: ${DATABASE_CONNECTION_STRING:?Set explicit DB connection string}
       STOCK_EXCHANGE_MANAGED_MODE: serve
+      STOCK_EXCHANGE_ENABLE_BOT_TRADER: "${STOCK_EXCHANGE_ENABLE_BOT_TRADER:-false}"
+      Jwt__Secret: ${Jwt__Secret:?Set Jwt__Secret in the private .env file}
       STOCK_EXCHANGE_EXPECTED_DATABASE_ID: ${EXPECTED_DATABASE_ID:?Set expected UUID}
       STOCK_EXCHANGE_EXPECTED_DATABASE_NAME: ${DB_NAME:?Set DB_NAME}
     networks: [private]
@@ -40,6 +42,8 @@ services:
       ASPNETCORE_URLS: http://+:5080
       STOCK_EXCHANGE_DATABASE_CONNECTION_STRING: ${DATABASE_CONNECTION_STRING:?Set explicit DB connection string}
       STOCK_EXCHANGE_MANAGED_MODE: ${PROVISION_MODE:?Set initialize-fresh or verify-import}
+      Bootstrap__AdminPassword: ${Bootstrap__AdminPassword:-}
+      Jwt__Secret: ${Jwt__Secret:?Set Jwt__Secret in the private .env file}
       STOCK_EXCHANGE_EXPECTED_DATABASE_ID: ${EXPECTED_DATABASE_ID:?Set expected UUID}
       STOCK_EXCHANGE_EXPECTED_DATABASE_NAME: ${DB_NAME:?Set DB_NAME}
     networks: [private]

@@ -39,29 +39,37 @@ public class TradingService
         var side = ParseSide(request.Side);
         var type = ParseType(request.Type);
         var quantity = Input.PositiveWholeNumber(request.Quantity, "Quantity");
+        // Even at the minimum limit price (one paisa), a larger order cannot fit.
+        if (quantity > 9_999_999_999_999_999L)
+            throw new AppProblem("Order quantity exceeds the maximum of 9,999,999,999,999,999 shares.");
+        decimal? limitPrice = type == OrderType.Limit
+            ? Input.PositiveAmount(request.LimitPrice ?? 0m, "Limit price") : null;
 
         var outcome = await _db.InTransactionAsync<(PlaceOrderResult? Result, AppProblem? Rejection)>(async () =>
         {
             if (strategyParticipantId != null) await _db.LockExpansionStrategyAsync();
             await _db.LockOrderBookAsync(request.StockId);
+            // Read the latest persisted price under the book lock, including for a bot
+            // whose DbContext may already be tracking this stock from earlier in its round.
+            var executionLimit = limitPrice ?? await MarketOrderLimitAsync(request.StockId, side);
+            if (executionLimit > Input.MaxMoney / quantity)
+                throw new AppProblem("Order value exceeds the maximum. Reduce the price or quantity.");
             var oppositeSide = side == OrderSide.Buy ? OrderSide.Sell : OrderSide.Buy;
-            var oppositeOrders = _db.Orders.Where(o => o.StockId == request.StockId && o.UserId != userId &&
+            var oppositeOrders = _db.Orders.Where(o => o.StockId == request.StockId &&
                 o.Side == oppositeSide && (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled));
-            if (type == OrderType.Limit)
-            {
-                var limitPrice = Input.PositiveAmount(request.LimitPrice ?? 0m, "Limit price");
-                oppositeOrders = side == OrderSide.Buy
-                    ? oppositeOrders.Where(order => order.LimitPrice <= limitPrice)
-                    : oppositeOrders.Where(order => order.LimitPrice >= limitPrice);
-            }
+            oppositeOrders = side == OrderSide.Buy
+                ? oppositeOrders.Where(order => order.LimitPrice <= executionLimit)
+                : oppositeOrders.Where(order => order.LimitPrice >= executionLimit);
             var walletIds = await oppositeOrders.Select(o => o.UserId).Distinct().ToListAsync();
+            if (type == OrderType.Limit && walletIds.Contains(userId))
+                return (null, new AppProblem("This limit order crosses your own open order. Change the price or cancel the existing order first.", 409));
             foreach (var walletId in walletIds.Append(userId).Distinct().OrderBy(id => id))
                 await _db.LockWalletAsync(walletId);
 
             (User user, Order order, Stock stock) placement;
             try
             {
-                placement = await PrepareOrderAsync(userId, request, side, type, quantity, strategyParticipantId);
+                placement = await PrepareOrderAsync(userId, request.StockId, side, type, quantity, executionLimit, strategyParticipantId);
                 if (postOnly && (type != OrderType.Limit || await WouldCrossAsync(placement.order)))
                     throw new AppProblem("Post-only quote would immediately trade; no order was placed.", 409);
             }
@@ -78,6 +86,18 @@ public class TradingService
         return outcome.Result!;
     }
 
+    private async Task<decimal> MarketOrderLimitAsync(int stockId, OrderSide side)
+    {
+        var quote = await _db.Stocks.Where(stock => stock.Id == stockId && stock.IsActive)
+            .Select(stock => (decimal?)stock.CurrentPrice).SingleOrDefaultAsync()
+            ?? throw new AppProblem("Stock not found.", 404);
+        if (quote <= 0m) throw new AppProblem("A positive market quote is required.");
+        // Round inward to whole paisa: rounding must never widen the 5% band.
+        return side == OrderSide.Buy
+            ? decimal.Floor(quote * 105m) / 100m
+            : decimal.Ceiling(quote * 95m) / 100m;
+    }
+
     private async Task<bool> WouldCrossAsync(Order incoming)
     {
         var opposite = await _db.Orders.Where(o =>
@@ -86,12 +106,12 @@ public class TradingService
         return opposite.Any(o => PricesCross(incoming, o));
     }
 
-    private async Task<(User, Order, Stock)> PrepareOrderAsync(int userId, PlaceOrderRequest request,
-        OrderSide side, OrderType type, long quantity, int? strategyParticipantId)
+    private async Task<(User, Order, Stock)> PrepareOrderAsync(int userId, int stockId,
+        OrderSide side, OrderType type, long quantity, decimal limitPrice, int? strategyParticipantId)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppProblem("User not found.", 404);
-        var stock = await _db.Stocks.FirstOrDefaultAsync(s => s.Id == request.StockId && s.IsActive)
+        var stock = await _db.Stocks.FirstOrDefaultAsync(s => s.Id == stockId && s.IsActive)
                     ?? throw new AppProblem("Stock not found.", 404);
         var participant = await _db.StrategyParticipants.FirstOrDefaultAsync(p => p.UserId == userId);
         var isExpansionListing = await _db.ExpansionIpos.AnyAsync(entry => entry.StockId == stock.Id);
@@ -102,17 +122,6 @@ public class TradingService
             throw new AppProblem("Expansion participants can trade only their active expansion strategy listings.", 403);
         if (strategyParticipantId != null && participant?.Id != strategyParticipantId)
             throw new AppProblem("Strategy order owner does not match the investor.", 403);
-
-        var limitPrice = 0m;
-        if (type == OrderType.Limit)
-        {
-            limitPrice = Input.PositiveAmount(request.LimitPrice ?? 0, "Limit price");
-        }
-        else
-        {
-            // A market order is willing to pay the current price; it does not rest in the book.
-            limitPrice = stock.CurrentPrice;
-        }
 
         var order = new Order
         {
@@ -195,7 +204,11 @@ public class TradingService
 
             // The resting order set the price; it is the one that was waiting first.
             var tradePrice = resting.LimitPrice;
+            if (tradePrice > Input.MaxMoney / tradeQuantity)
+                throw new SettlementProblem("Trade value exceeds the maximum. Reduce the quantity.");
             var tradeValue = tradePrice * tradeQuantity;
+            if (order.FilledAmount + tradeValue > Input.MaxMoney || resting.FilledAmount + tradeValue > Input.MaxMoney)
+                throw new SettlementProblem("Total filled order value exceeds the maximum.");
 
             var buyOrder = order.Side == OrderSide.Buy ? order : resting;
             var sellOrder = order.Side == OrderSide.Buy ? resting : order;
@@ -223,7 +236,6 @@ public class TradingService
     /// <summary>True when the two orders accept each other's price.</summary>
     private static bool PricesCross(Order incoming, Order resting)
     {
-        if (incoming.Type == OrderType.Market) return true;
         if (incoming.Side == OrderSide.Buy)
             return incoming.LimitPrice >= resting.LimitPrice;
         return incoming.LimitPrice <= resting.LimitPrice;
@@ -237,16 +249,21 @@ public class TradingService
 
         // Release the buyer's reserved cash for the shares bought, then charge the actual price.
         // A market buy never rests: its whole hold is available at the execution price.
-        var buyerReserved = buyOrder.Type == OrderType.Market
-            ? Math.Min(buyOrder.ReservedCash, total) : buyOrder.LimitPrice * quantity;
+        var buyerReserved = buyOrder.ReservedCash;
+        if (buyOrder.Type == OrderType.Market)
+            buyerReserved = Math.Min(buyerReserved, total);
+        else if (quantity < buyOrder.Quantity - buyOrder.FilledQuantity)
+            buyerReserved = Math.Min(buyerReserved, buyOrder.LimitPrice * quantity);
+        // A final limit fill releases the entire remaining hold, even for an old rounded price.
         if (buyer.WalletBalance + buyerReserved < total)
             throw new SettlementProblem("Not enough cash at the execution price.");
         buyOrder.ReservedCash -= buyerReserved;
-        if (buyOrder.ReservedCash < 0) buyOrder.ReservedCash = 0;
         // The reserved cash already left the wallet; return any difference and charge the trade.
         buyer.WalletBalance += buyerReserved - total;
 
         // The seller receives the money.
+        if (!await WalletService.CanCreditAsync(_db, seller, total))
+            throw new SettlementProblem("Sale proceeds would exceed the seller's maximum wallet balance.");
         seller.WalletBalance += total;
 
         // Shares move from seller to buyer, and average buy price is recalculated.
@@ -270,9 +287,8 @@ public class TradingService
         }
         else
         {
-            var oldValue = buyerHolding.AverageBuyPrice * buyerHolding.Quantity;
+            buyerHolding.AverageBuyPrice = Holding.AverageAfterPurchase(buyerHolding.Quantity, buyerHolding.AverageBuyPrice, quantity, total);
             buyerHolding.Quantity += quantity;
-            buyerHolding.AverageBuyPrice = Math.Round((oldValue + total) / buyerHolding.Quantity, 2);
         }
 
         var now = BusinessClock.UtcNow;
@@ -309,6 +325,7 @@ public class TradingService
             Quantity = quantity,
             Price = price,
             TotalValue = total,
+            SellerAverageBuyPrice = sellerHolding.AverageBuyPrice,
             TradedAt = now
         });
 
@@ -379,10 +396,10 @@ public class TradingService
             if (order.Side == OrderSide.Buy)
             {
                 // Give the reserved cash for the unfilled part back to the buyer.
-                var unfilled = order.Quantity - order.FilledQuantity;
-                var refund = order.LimitPrice * unfilled;
                 var user = await _db.Users.FirstAsync(u => u.Id == userId);
-                user.WalletBalance += refund;
+                if (order.ReservedCash > Input.MaxMoney - user.WalletBalance)
+                    throw new AppProblem("Refund would exceed the maximum wallet balance.");
+                user.WalletBalance += order.ReservedCash;
                 order.ReservedCash = 0;
             }
 
@@ -448,11 +465,19 @@ public class TradingService
             t.TradedAt)).ToList();
     }
 
-    private static OrderSide ParseSide(string? text) =>
-        string.Equals(text, "Sell", StringComparison.OrdinalIgnoreCase) ? OrderSide.Sell : OrderSide.Buy;
+    private static OrderSide ParseSide(string? text)
+    {
+        if (string.Equals(text, "Buy", StringComparison.OrdinalIgnoreCase)) return OrderSide.Buy;
+        if (string.Equals(text, "Sell", StringComparison.OrdinalIgnoreCase)) return OrderSide.Sell;
+        throw new AppProblem("Order side must be Buy or Sell.");
+    }
 
-    private static OrderType ParseType(string? text) =>
-        string.Equals(text, "Market", StringComparison.OrdinalIgnoreCase) ? OrderType.Market : OrderType.Limit;
+    private static OrderType ParseType(string? text)
+    {
+        if (string.Equals(text, "Limit", StringComparison.OrdinalIgnoreCase)) return OrderType.Limit;
+        if (string.Equals(text, "Market", StringComparison.OrdinalIgnoreCase)) return OrderType.Market;
+        throw new AppProblem("Order type must be Limit or Market.");
+    }
 
     public static OrderView ToView(Order o, string symbol) =>
         new(o.Id, o.StockId, symbol, o.Side.ToString(), o.Type.ToString(), o.Status.ToString(),

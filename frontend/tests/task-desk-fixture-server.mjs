@@ -111,6 +111,7 @@ function browserFixtures() {
     }])
     if (path === '/investor/portfolio') return json({
       totalValue: 125, totalProfitLoss: 8, totalProfitLossPercent: 6.84,
+      realizedProfitLoss: 0, unrealizedProfitLoss: 8, salesWithoutCostBasis: 0,
       holdings: [{ stockId: 1, symbol: stock.symbol, companyName: stock.companyName, quantity: 10, averageBuyPrice: 11.7, currentPrice: 12.5, currentValue: 125, profitLoss: 8 }],
     })
     if (path === '/investor/wallet') return json({ balance: 25000, deposits: [] })

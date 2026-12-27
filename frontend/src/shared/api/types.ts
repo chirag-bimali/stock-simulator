@@ -10,6 +10,7 @@ export interface User {
   walletBalance: number
   joinedAt: string
   isBot: boolean
+  isAutomated: boolean
 }
 
 export interface Stock {
@@ -68,6 +69,9 @@ export interface Portfolio {
   totalValue: number
   totalProfitLoss: number
   totalProfitLossPercent: number
+  realizedProfitLoss: number
+  unrealizedProfitLoss: number
+  salesWithoutCostBasis: number
   holdings: Holding[]
 }
 
@@ -165,7 +169,7 @@ export interface OrderBook {
 
 export interface PricePoint { price: number; recordedAt: string }
 export interface NewsItem { headline: string; createdAt: string }
-export interface LeaderboardRow { userId: number; fullName: string; cash: number; sharesValue: number; totalWealth: number }
+export interface LeaderboardRow { userId: number; fullName: string; cash: number; sharesValue: number; totalWealth: number; score: number }
 export interface EquityPoint { at: string; value: number }
 
 export interface DashboardStats {

@@ -13,7 +13,7 @@ public sealed class ManagedDatabaseLifecycle(AppDbContext db, ManagedDatabaseSet
     private const string IdentityTableSql = "public.\"ManagedDatabaseIdentity\"";
     private const string InitializeLockSql = "SELECT pg_advisory_xact_lock(1868787567, hashtext(current_database()))";
 
-    public async Task InitializeFreshAsync(CancellationToken cancellationToken = default)
+    public async Task InitializeFreshAsync(string? adminPassword, CancellationToken cancellationToken = default)
     {
         await db.Database.OpenConnectionAsync(cancellationToken);
         try
@@ -37,7 +37,7 @@ public sealed class ManagedDatabaseLifecycle(AppDbContext db, ManagedDatabaseSet
                 throw new InvalidOperationException("initialize-fresh could not create the application schema in an empty database.");
             await PaymentSchemaUpgrade.EnsureCreatedAsync(db, cancellationToken);
             await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db, cancellationToken);
-            await DatabaseSeeder.SeedAsync(db);
+            await DatabaseSeeder.SeedAsync(db, development: false, adminPassword);
             await ValidateSchemaAsync(cancellationToken);
             await ValidateMaterialDataAsync(cancellationToken);
             await CreateIdentityMarkerAsync(cancellationToken);

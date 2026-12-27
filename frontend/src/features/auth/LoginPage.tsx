@@ -65,7 +65,6 @@ export default function LoginPage() {
               <label className="label">I am signing up as</label>
               <select className="input" value={role} onChange={(e) => setRole(e.target.value)}>
                 <option value="Investor">Investor</option>
-                <option value="Officer">Exchange officer</option>
                 <option value="Company">Company representative</option>
               </select>
             </div>
@@ -86,13 +85,13 @@ export default function LoginPage() {
           {mode === 'login' ? "New here? Create an investor account" : 'Already have an account? Sign in'}
         </button>
 
-        <div className="mt-6 rounded-lg border border-gray-200 bg-white p-3 text-xs text-gray-500">
+        {import.meta.env.DEV && <div className="mt-6 rounded-lg border border-gray-200 bg-white p-3 text-xs text-gray-500">
           <p className="font-semibold text-gray-700">Demo accounts</p>
           <p className="mt-1">Admin: admin@exchange.test / admin123</p>
           <p>Officer: officer@exchange.test / officer123</p>
           <p>Company: company@exchange.test / company123</p>
           <p>Investor: investor@exchange.test / investor123</p>
-        </div>
+        </div>}
       </div>
     </div>
   )

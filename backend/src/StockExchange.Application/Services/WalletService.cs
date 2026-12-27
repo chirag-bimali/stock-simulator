@@ -17,11 +17,19 @@ public class WalletService
     }
 
     /// <summary>The generic immediate-credit route is intentionally limited to the mock bank option.</summary>
-    public async Task<DepositView> DepositAsync(int userId, DepositRequest request)
+    public Task<DepositView> DepositAsync(int userId, DepositRequest request) =>
+        CreditAsync(userId, request.Amount, ParseMethod(request.Method), request.IdempotencyKey, null);
+
+    public Task<DepositView> GrantAutomatedFundsAsync(int adminId, int userId, AutomatedGrantRequest request)
     {
-        var amount = Input.PositiveAmount(request.Amount, "Amount");
-        var method = ParseMethod(request.Method);
-        var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+        if (request.RequestId == Guid.Empty) throw new AppProblem("A grant request ID is required.");
+        return CreditAsync(userId, request.Amount, PaymentMethod.AdminGrant, $"grant-{request.RequestId:N}", adminId);
+    }
+
+    private async Task<DepositView> CreditAsync(int userId, decimal value, PaymentMethod method, string? idempotencyKey, int? adminId)
+    {
+        var amount = Input.PositiveAmount(value, "Amount");
+        var key = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
         if (key is { Length: > 128 }) throw new AppProblem("Idempotency key is too long.");
         var now = BusinessClock.UtcNow;
         var reference = $"DEP-{Guid.NewGuid():N}";
@@ -32,6 +40,10 @@ public class WalletService
             await _db.LockWalletAsync(userId);
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                        ?? throw new AppProblem("User not found.", 404);
+            if (method == PaymentMethod.AdminGrant && (!user.IsAutomated || user.IsBot || user.Role != UserRole.Investor))
+                throw new AppProblem("Grants are only for marked automated investors.");
+            if (method == PaymentMethod.BankTransfer && user.IsAutomated)
+                throw new AppProblem("An admin must fund this automated investor.", 403);
 
             if (key != null)
             {
@@ -42,11 +54,14 @@ public class WalletService
                     if (prior.Amount != amount)
                         throw new AppProblem("This idempotency key was already used for a different amount.", 409);
                     deposit = await _db.Deposits.FirstOrDefaultAsync(d => d.Id == prior.DepositId && d.UserId == userId)
-                              ?? throw new AppProblem("The original bank deposit could not be found.", 409);
+                               ?? throw new AppProblem("The original bank deposit could not be found.", 409);
+                    if (deposit.Method != method) throw new AppProblem("This request ID belongs to another credit.", 409);
                     return true;
                 }
             }
 
+            if (!await CanCreditAsync(_db, user, amount))
+                throw new AppProblem("Deposit would exceed the maximum wallet balance.");
             user.WalletBalance += amount;
             deposit = new Deposit
             {
@@ -63,8 +78,8 @@ public class WalletService
             _db.LedgerEntries.Add(new LedgerEntry
             {
                 UserId = userId,
-                Type = "Deposit",
-                Description = $"Added {amount:N2} via mock bank transfer",
+                Type = method == PaymentMethod.AdminGrant ? "AdminGrant" : "Deposit",
+                Description = method == PaymentMethod.AdminGrant ? $"Virtual funds granted by admin #{adminId}" : $"Added {amount:N2} via mock bank transfer",
                 Amount = amount,
                 BalanceAfter = user.WalletBalance,
                 ReferenceId = reference,
@@ -125,6 +140,8 @@ public class WalletService
             var method = attempt.Provider == PaymentProvider.ESewa ? PaymentMethod.ESewaSandbox : PaymentMethod.Khalti;
             var now = BusinessClock.UtcNow;
             var reference = $"{attempt.Provider}-{providerTransactionId}";
+            if (!await CanCreditAsync(_db, user, amount))
+                throw new AppProblem("Deposit would exceed the maximum wallet balance.");
             user.WalletBalance += amount;
             attempt.Status = PaymentAttemptStatus.Completed;
             attempt.ProviderTransactionId = providerTransactionId;
@@ -162,6 +179,18 @@ public class WalletService
         });
 
         return settled!;
+    }
+
+    // Called with the wallet locked. Leave room to return cash already held by the exchange.
+    internal static async Task<bool> CanCreditAsync(IAppDatabase db, User user, decimal amount)
+    {
+        var room = Input.MaxMoney - user.WalletBalance - amount;
+        if (room < 0) return false;
+        var orderHolds = await db.Orders.Where(o => o.UserId == user.Id && o.Side == OrderSide.Buy &&
+            (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled)).SumAsync(o => o.ReservedCash);
+        var ipoHolds = await db.IpoApplications.Where(a => a.UserId == user.Id && a.Status == IpoApplicationStatus.Applied)
+            .SumAsync(a => a.AmountPaid);
+        return orderHolds + ipoHolds <= room;
     }
 
     public async Task<PaymentAttempt?> GetPaymentAttemptAsync(int userId, int paymentAttemptId) =>
