@@ -104,7 +104,7 @@ public class PortfolioService
     {
         return await (
             from user in _db.Users
-            where user.Role == UserRole.Investor && !user.IsBot
+            where user.Role == UserRole.Investor && !user.IsBot && !user.IsAutomated
             let shares = (from holding in _db.Holdings
                           join stock in _db.Stocks on holding.StockId equals stock.Id
                           where holding.UserId == user.Id

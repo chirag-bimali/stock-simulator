@@ -6,6 +6,7 @@ namespace StockExchange.Application.Contracts;
 
 public record RegisterRequest(string FullName, string Email, string Password, string Role);
 public record CreateOfficerRequest(string FullName, string Email, string Password);
+public record AutomatedGrantRequest(decimal Amount, Guid RequestId);
 public record LoginRequest(string Email, string Password);
 
 public record UserView(
@@ -15,7 +16,8 @@ public record UserView(
     string Role,
     decimal WalletBalance,
     DateTime JoinedAt,
-    bool IsBot);
+    bool IsBot,
+    bool IsAutomated = false);
 
 public record LoginResult(string Token, UserView User);
 

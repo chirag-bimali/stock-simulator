@@ -15,7 +15,8 @@ public enum PaymentMethod
     ESewa = 0,
     BankTransfer = 1,
     Khalti = 2,
-    ESewaSandbox = 3
+    ESewaSandbox = 3,
+    AdminGrant = 4
 }
 
 /// <summary>Payment providers accepted by the sandbox checkout.</summary>

@@ -10,6 +10,7 @@ export interface User {
   walletBalance: number
   joinedAt: string
   isBot: boolean
+  isAutomated: boolean
 }
 
 export interface Stock {

@@ -88,7 +88,7 @@ public class AccountService
     }
 
     public UserView ToView(User user) =>
-        new(user.Id, user.FullName, user.Email, user.Role.ToString(), user.WalletBalance, user.JoinedAt, user.IsBot);
+        new(user.Id, user.FullName, user.Email, user.Role.ToString(), user.WalletBalance, user.JoinedAt, user.IsBot, user.IsAutomated);
 
     private LoginResult BuildLoginResult(User user) =>
         new(_tokens.CreateToken(user.Id, user.Email, user.Role.ToString()), ToView(user));

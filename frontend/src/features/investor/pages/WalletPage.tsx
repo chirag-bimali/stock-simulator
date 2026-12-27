@@ -35,6 +35,7 @@ function methodLabel(method: string) {
     case 'ESewaSandbox': return 'eSewa sandbox'
     case 'Khalti': return 'Khalti sandbox'
     case 'BankTransfer': return 'Mock bank transfer'
+    case 'AdminGrant': return 'Admin grant'
     default: return 'Unknown method'
   }
 }
@@ -44,7 +45,7 @@ function providerLabel(provider: string) {
 }
 
 export default function WalletPage() {
-  const { currency, refreshUser } = useApp()
+  const { user, currency, refreshUser } = useApp()
   const wallet = useLiveData<Wallet>('/investor/wallet', 8000)
   const ledger = useLiveData<LedgerEntry[]>('/investor/ledger', 8000)
   const paymentProviders = useLiveData<PaymentProviders>('/investor/wallet/payment-providers', 0)
@@ -230,7 +231,9 @@ export default function WalletPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-2">
-        <Card title="Add virtual money" icon={WalletIcon}>
+        {user?.isAutomated ? <Card title="Account funding" icon={WalletIcon}>
+          An admin grants virtual funds to this automated investor.
+        </Card> : <Card title="Add virtual money" icon={WalletIcon}>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3" role="group" aria-label="Payment method">
             <button
               type="button"
@@ -328,7 +331,7 @@ export default function WalletPage() {
                     : `Add ${money(Number(amount) || 0, currency.symbol)} by mock bank transfer`}
             </button>
           </form>
-        </Card>
+        </Card>}
 
         <Card title="Recent deposits and payment attempts" icon={ReceiptText}>
           {historyUnavailable && (

@@ -16,8 +16,8 @@ def stamp(seconds=0):
 
 class Simulator:
     def __init__(self):
-        self.wallet = {'balance': 0, 'deposits': []}
-        self.orders, self.ipos, self.posts, self.keys, self.stocks = [], [], [], {}, []
+        self.wallet = {'balance': 10000, 'deposits': []}
+        self.orders, self.ipos, self.posts, self.stocks = [], [], [], []
         self.holdings = holdings(0)
         self.history = [dict(price=10, recordedAt=stamp())]
         self.book = dict(stockId=8, currentPrice=10, buys=[], sells=[])
@@ -37,17 +37,7 @@ class Simulator:
         self.before_post()
         guard()
         self.posts.append((path, body.copy()))
-        if path == 'investor/wallet/deposit':
-            assert body['method'] == 'BankTransfer'
-            key = body['idempotencyKey']
-            if key not in self.keys:
-                self.wallet['balance'] += body['amount']
-                d = dict(id=len(self.keys)+1, status='Completed', method=body['method'],
-                         amount=body['amount'], referenceId='fixture-' + str(len(self.keys)))
-                self.keys[key] = d
-                self.wallet['deposits'].insert(0, d)
-            result = self.keys[key]
-        elif path == 'investor/ipos/apply':
+        if path == 'investor/ipos/apply':
             ipo = next(i for i in self.ipos if i['id'] == body['ipoId'])
             assert not ipo['mySharesRequested']
             ipo['mySharesRequested'] = body['sharesRequested']
@@ -87,102 +77,17 @@ class WorkerTests(unittest.TestCase):
         with Journal(self.root / 'state', self.bot) as journal:
             return Worker(self.config, self.bot, self.sim, journal, self.root/'plans', self.root/'control').tick()
 
-    def test_initial_deposit_replays_same_key_and_amount_across_restart(self):
-        self.sim.drop = True
-        with self.assertRaises(TimeoutError):
-            self.tick()
-        self.bot['initial_deposit'] *= 2
-        self.tick()
-        self.tick()
-        self.assertEqual(len(self.sim.posts), 2)
-        self.assertEqual(self.sim.posts[0], self.sim.posts[1])
-        self.assertEqual(self.sim.wallet['balance'], 10000)
+    def test_unfunded_worker_waits_without_requesting_money(self):
+        self.sim.wallet['balance'] = 0
+        self.sim.stocks = [dict(id=8, currentPrice=10)]
+        for _ in range(2):
+            self.assertEqual(self.tick(), 'idle')
+        self.assertEqual(self.sim.posts, [])
 
-    def test_topups_bounded_and_loss_not_refunded(self):
-        self.bot.update(topup=100, max_topups=2, reserve=12000, max_loss=200)
-        for _ in range(5):
-            self.tick()
-        self.assertEqual(self.sim.wallet['balance'], 10200)
-        self.sim.wallet['balance'] -= 201
-        self.bot['max_topups'] += 1
-        self.tick()
-        self.assertEqual(len(self.sim.keys), 3)
-
-    def assert_funding_quarantined(self, modify_reply):
-        original = self.sim.post
-        def bad_reply(path, body, guard):
-            return modify_reply(original(path, body, guard))
-        self.sim.post = bad_reply
-        with self.assertRaises(ValueError):
-            self.tick()
-        self.sim.post = original
-        self.assertEqual(self.tick(), 'quarantined')
-        self.assertEqual(len(self.sim.posts), 1)
-        self.assertEqual(len(self.sim.wallet['deposits']), 1)
+    def test_old_funding_intent_is_never_replayed(self):
         with Journal(self.root/'state', self.bot) as journal:
-            self.assertEqual(journal.data['deposits_done'], 0)
-            self.assertEqual(journal.data['funding'], self.sim.posts[0][1])
-
-    def test_malformed_funding_receipt_blocks_new_actions_after_restart(self):
-        self.assert_funding_quarantined(lambda receipt: {})
-
-    def test_funding_receipt_must_match_own_wallet_reference(self):
-        self.assert_funding_quarantined(lambda receipt: receipt | {'referenceId': 'other-reference'})
-
-    def test_funding_receipt_amount_mismatch_stops_after_restart(self):
-        self.assert_funding_quarantined(lambda receipt: receipt | {'amount': receipt['amount'] + 1})
-
-    def test_preexisting_wallet_deposit_cannot_confirm_new_funding(self):
-        self.tick()
-        first = self.sim.wallet['deposits'][0].copy()
-        self.bot.update(topup=first['amount'], max_topups=1, reserve=20000)
-        original = self.sim.post
-        def stale_receipt(path, body, guard):
-            original(path, body, guard)
-            return first
-        self.sim.post = stale_receipt
-        with self.assertRaises(ValueError):
-            self.tick()
+            journal.save(funding={'amount': 10000})
         self.assertEqual(self.tick(), 'quarantined')
-        self.assertEqual(len(self.sim.posts), 2)
-
-    def test_conflicting_bank_transfer_key_is_not_replayed_or_replaced(self):
-        from market_bots.exchange import HttpFailure
-        def conflict(path, body, guard):
-            guard()
-            self.sim.posts.append((path, body.copy()))
-            raise HttpFailure(409, path)
-        self.sim.post = conflict
-        with self.assertRaises(HttpFailure):
-            self.tick()
-        self.assertEqual(self.tick(), 'quarantined')
-        self.assertEqual(len(self.sim.posts), 1)
-
-    def test_unparseable_funding_reply_blocks_after_restart(self):
-        import json
-        self.assert_funding_quarantined(lambda receipt: json.loads('{'))
-
-    def test_invalid_persisted_funding_intents_never_reach_transport(self):
-        valid = dict(method='BankTransfer', amount=30, idempotencyKey='python-investor-90001-deposit-0')
-        for intent in [valid | {'method': 'Other'}, valid | {'idempotencyKey': ''},
-                       valid | {'idempotencyKey': 'python-investor-90001-deposit-1'},
-                       valid | {'idempotencyKey': 'python-investor-17-deposit-0'},
-                       valid | {'amount': True}, {}, []]:
-            with self.subTest(intent=intent):
-                with Journal(self.root/'state', self.bot) as journal:
-                    journal.save(funding=intent, funding_after=0)
-                with self.assertRaises(ValueError):
-                    self.tick()
-                self.assertEqual(self.sim.posts, [])
-
-    def test_stop_before_and_during_tick_prevents_any_funding(self):
-        flag = self.root / 'control/STOP'
-        flag.touch()
-        self.tick()
-        flag.unlink()
-        self.sim.before_post = flag.touch
-        with self.assertRaises(ValueError):
-            self.tick()
         self.assertEqual(self.sim.posts, [])
 
     def test_every_open_ipo_frozen_even_if_first_application_reply_lost(self):
@@ -236,11 +141,11 @@ class WorkerTests(unittest.TestCase):
         self.tick()
         self.assertGreater(self.sim.ipos[0]['mySharesRequested'], 0)
 
-    def test_funding_applications_and_orders_take_separate_ticks(self):
+    def test_applications_and_orders_take_separate_ticks(self):
         from test_state import IPO
         self.list_stock()
         self.sim.ipos = [IPO | dict(id=i, status='Open', mySharesRequested=0) for i in (1, 2)]
-        for expected in ('investor/wallet/deposit', 'investor/ipos/apply', 'investor/ipos/apply', 'investor/orders'):
+        for expected in ('investor/ipos/apply', 'investor/ipos/apply', 'investor/orders'):
             before = len(self.sim.posts)
             self.tick()
             self.assertEqual([p for p,b in self.sim.posts[before:]], [expected])
@@ -266,7 +171,6 @@ class WorkerTests(unittest.TestCase):
 
     def test_ambiguous_order_quarantines_even_if_filled_before_restart(self):
         self.list_stock()
-        self.tick()
         self.sim.drop = True
         with self.assertRaises(TimeoutError):
             self.tick()
@@ -277,17 +181,15 @@ class WorkerTests(unittest.TestCase):
 
     def test_stale_price_or_inconsistent_book_never_submits_order(self):
         self.list_stock()
-        self.tick()
         self.sim.history[0]['recordedAt'] = stamp(-86401)
         self.tick()
         self.sim.history[0]['recordedAt'] = stamp()
         self.sim.book['currentPrice'] = 12
         self.tick()
-        self.assertEqual(len(self.sim.posts), 1)
+        self.assertEqual(len(self.sim.posts), 0)
 
     def test_ttl_reconciles_then_requotes_from_a_new_snapshot(self):
         self.list_stock()
-        self.tick()
         self.tick()
         self.sim.orders[0]['createdAt'] = stamp(-1000)
         self.tick()
@@ -297,7 +199,6 @@ class WorkerTests(unittest.TestCase):
 
     def test_inconsistent_fill_confirmation_stays_quarantined(self):
         self.list_stock()
-        self.tick()
         original = self.sim.post
         def malformed(path, body, guard):
             reply = original(path, body, guard)
@@ -309,7 +210,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.tick(), 'quarantined')
         self.assertEqual(len(self.sim.orders), 1)
 
-    def test_expired_or_changing_account_snapshot_prevents_deposit(self):
+    def test_expired_or_changing_account_snapshot_prevents_writes(self):
         from unittest.mock import patch
         with patch('market_bots.worker.time.monotonic', side_effect=[100, 200]), self.assertRaises(ValueError):
             self.tick()

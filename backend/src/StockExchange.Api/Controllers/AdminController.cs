@@ -56,6 +56,20 @@ public class AdminController : ControllerBase
         return await _admin.ChangeUserRoleAsync(id, request);
     }
 
+    [HttpPost("users/{id:int}/automated")]
+    public async Task<UserView> MarkAutomated(int id)
+    {
+        EnsureAdmin();
+        return await _admin.MarkAutomatedAsync(id);
+    }
+
+    [HttpPost("users/{id:int}/grants")]
+    public async Task<DepositView> Grant(int id, AutomatedGrantRequest request, [FromServices] WalletService wallet)
+    {
+        EnsureAdmin();
+        return await wallet.GrantAutomatedFundsAsync(User.GetUserId(), id, request);
+    }
+
     [HttpPost("stocks")]
     public async Task<StockView> CreateStock(CreateStockRequest request)
     {

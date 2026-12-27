@@ -171,6 +171,28 @@ wallet = investor_get("investor/wallet")
 post("investor/wallet/deposit", {"method": "BankTransfer", "amount": 1}, token, expected=400)
 assert investor_get("investor/wallet") == wallet
 print("PASS: oversized amounts, wallet credits and order values return 400 without partial writes")
+
+worker = post("auth/register", {"fullName":"QA worker", "email":"worker@example.test", "role":"Investor",
+                                "password":"local-fixture", "isAutomated":True})
+assert not worker["user"]["isAutomated"]
+worker_id = worker["user"]["id"]
+target = f"admin/users/{worker_id}"
+grant = {"amount": 10000, "requestId":"b6806739-7bc2-4638-95ab-c57e31473ebc"}
+post(target + "/grants", grant, admin["token"], expected=400)
+post(target + "/automated", {}, token, expected=403)
+marked = post(target + "/automated", {}, admin["token"])
+assert marked["isAutomated"] and not marked["isBot"]
+post(target + "/grants", grant, worker["token"], expected=403)
+post("investor/wallet/deposit", {"method":"BankTransfer", "amount":1}, worker["token"], expected=403)
+first = post(target + "/grants", grant, admin["token"])
+assert first["method"] == "AdminGrant"
+assert post(target + "/grants", grant, admin["token"])["id"] == first["id"]
+post(target + "/grants", {**grant, "amount":1}, admin["token"], expected=409)
+board = {row["userId"] for row in investor_get("investor/leaderboard")}
+assert worker_id not in board and public["user"]["id"] in board
+updated = post("auth/login", {"email":"worker@example.test", "password":"local-fixture"})["user"]
+assert updated["walletBalance"] == marked["walletBalance"] + 10000 and updated["isAutomated"]
+print("PASS: only admins designate and fund automated investors; grants replay once and workers stay off the board")
 PY
 curl -fsS -H 'Content-Type: application/json' --data '{"fullName":"QA Company","email":"qa-company@example.test","password":"local-fixture","role":"Company"}' \
   "$base_url/api/auth/register" >/dev/null

@@ -7,7 +7,7 @@ import re
 import time
 
 READ = re.compile(r'auth/me|investor/(?:orders/open|wallet|ipos|portfolio)|market/stocks(?:/[1-9][0-9]*/(?:orderbook|history))?')
-WRITE = re.compile(r'investor/(?:orders|orders/[1-9][0-9]*/cancel|ipos/apply|wallet/deposit)')
+WRITE = re.compile(r'investor/(?:orders|orders/[1-9][0-9]*/cancel|ipos/apply)')
 
 
 class HttpFailure(Exception):
@@ -56,7 +56,7 @@ class Exchange:
 
     def _identity(self, me):
         if (type(me['id']) is not int or me['id'] != self.bot['id'] or me['email'] != self.bot['email']
-                or me['role'] != 'Investor' or me['isBot'] is not False):
+                or me['role'] != 'Investor' or me['isBot'] is not False or me.get('isAutomated') is not True):
             self.token = None
             raise ValueError('dedicated investor identity mismatch')
 

@@ -2,8 +2,7 @@
   "maker_percent": 20,
   "regular_percent": 30,
   "defaults": {
-    "initial_deposit": 10000, "reserve": 2000,
-    "topup": 0, "max_topups": 0,
+    "reserve": 2000,
     "ipo_shares": 20, "max_position": 80,
     "order_shares": 4, "order_value": 1000, "max_orders": 4,
     "max_loss": 1500, "interval": 15, "order_ttl": 180,

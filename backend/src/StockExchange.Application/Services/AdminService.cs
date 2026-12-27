@@ -56,12 +56,26 @@ public class AdminService
     {
         return await _db.Users
             .OrderBy(u => u.Id)
-            .Select(u => new UserView(u.Id, u.FullName, u.Email, u.Role.ToString(), u.WalletBalance, u.JoinedAt, u.IsBot))
+            .Select(u => new UserView(u.Id, u.FullName, u.Email, u.Role.ToString(), u.WalletBalance, u.JoinedAt, u.IsBot, u.IsAutomated))
             .ToListAsync();
     }
 
-    public async Task<UserView> ChangeUserRoleAsync(int userId, UpdateUserRoleRequest request)
+    public Task<UserView> MarkAutomatedAsync(int userId) => _db.InTransactionAsync(async () =>
     {
+        await _db.LockWalletAsync(userId);
+        var user = await _db.Users.SingleOrDefaultAsync(u => u.Id == userId) ?? throw new AppProblem("User not found.", 404);
+        if (user.Role != UserRole.Investor || user.IsBot)
+            throw new AppProblem("Only a dedicated investor account can be marked automated.");
+        if (await _db.PaymentAttempts.AnyAsync(a => a.UserId == userId && a.Status == PaymentAttemptStatus.Pending))
+            throw new AppProblem("Resolve pending checkouts before marking this account automated.", 409);
+        user.IsAutomated = true;
+        await _db.SaveChangesAsync();
+        return new UserView(user.Id, user.FullName, user.Email, user.Role.ToString(), user.WalletBalance, user.JoinedAt, user.IsBot, user.IsAutomated);
+    });
+
+    public Task<UserView> ChangeUserRoleAsync(int userId, UpdateUserRoleRequest request) => _db.InTransactionAsync(async () =>
+    {
+        await _db.LockWalletAsync(userId);
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppProblem("User not found.", 404);
 
@@ -70,11 +84,13 @@ public class AdminService
 
         if (user.Role == UserRole.Admin && role != UserRole.Admin)
             throw new AppProblem("The admin account cannot lose its admin role.");
+        if (user.IsAutomated && role != UserRole.Investor)
+            throw new AppProblem("An automated account must remain an investor.");
 
         user.Role = role;
         await _db.SaveChangesAsync();
-        return new UserView(user.Id, user.FullName, user.Email, user.Role.ToString(), user.WalletBalance, user.JoinedAt, user.IsBot);
-    }
+        return new UserView(user.Id, user.FullName, user.Email, user.Role.ToString(), user.WalletBalance, user.JoinedAt, user.IsBot, user.IsAutomated);
+    });
 
     public async Task<DashboardStats> GetStatsAsync()
     {

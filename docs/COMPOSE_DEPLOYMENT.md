@@ -45,6 +45,21 @@ Leave historical values null. The portfolio reconstructs past sales from
 recorded purchases and IPO allotments where possible and identifies any
 excluded sales whose cost basis cannot be determined.
 
+## Schema prerequisite for automated investor accounts (N1)
+
+For an existing managed database, use the same verified backup and maintenance
+window as B6. Stop the old API before applying the following SQL. Fresh databases
+already include this column. No accounts are selected automatically.
+
+```sql
+ALTER TABLE public."Users"
+  ADD COLUMN IF NOT EXISTS "IsAutomated" boolean NOT NULL DEFAULT false;
+```
+
+In **Admin → Users**, confirm the exact dedicated investor account before
+choosing **Mark automated**. Its existing balance and orders remain intact.
+Use **Grant funds** on that row for subsequent funding.
+
 ## Existing demo accounts
 
 Production startup refuses to serve if an original demo account still has its
