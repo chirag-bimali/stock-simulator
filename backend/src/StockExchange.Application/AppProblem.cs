@@ -23,11 +23,13 @@ public static class Input
         return text;
     }
 
-    /// <summary>Makes sure a number is greater than zero.</summary>
+    /// <summary>Accepts positive monetary inputs in whole paisa, without rounding away value.</summary>
     public static decimal PositiveAmount(decimal value, string fieldName)
     {
         if (value <= 0)
             throw new AppProblem($"{fieldName} must be greater than zero.");
+        if (value != decimal.Round(value, 2))
+            throw new AppProblem($"{fieldName} must have at most two decimal places.");
         return value;
     }
 

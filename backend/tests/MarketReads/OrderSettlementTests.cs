@@ -23,7 +23,7 @@ internal static class OrderSettlementTests
     internal static async Task RunAsync(string privateConnection)
     {
         var failures = new List<string>();
-        foreach (var scenario in new[] { "empty", "partial", "full", "multi", "overdraft", "missing", "finalsave", "bot", "normalbot", "limit", "overlap" })
+        foreach (var scenario in new[] { "empty", "partial", "full", "multi", "overdraft", "missing", "finalsave", "bot", "normalbot", "limit", "overlap", "refund" })
         {
             var connection = new NpgsqlConnectionStringBuilder(privateConnection) { Database = "settlement_" + scenario, Pooling = false };
             var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection.ConnectionString).Options;
@@ -40,6 +40,35 @@ internal static class OrderSettlementTests
     }
 
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    private static async Task CheckLimitRefund(DbContextOptions<AppDbContext> options)
+    {
+        await using var db = new AppDbContext(options);
+        var engine = new TradingService(db, new MarketService(db));
+        try
+        {
+            await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 3, 10.001m));
+            throw new Exception("Accepted a fractional-paisa price");
+        }
+        catch (AppProblem ex) when (ex.StatusCode == 400 && ex.Message.Contains("decimal places")) { }
+        Equal(0, await db.Orders.CountAsync(), "invalid price leaves no order");
+        Equal(40m, await db.Users.Select(u => u.WalletBalance).SingleAsync(), "invalid price leaves cash untouched");
+
+        var placed = await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 3, 10.01m));
+        db.ChangeTracker.Clear();
+        await engine.CancelOrderAsync(1, placed.Order.Id);
+        Equal(40m, await db.Users.Select(u => u.WalletBalance).SingleAsync(), "unfilled cancellation restores original balance");
+
+        // Historical row: the stored price times unfilled shares differs from the actual hold.
+        var old = new Order { UserId = 1, StockId = 1, Side = OrderSide.Buy, Type = OrderType.Limit,
+            Quantity = 10, FilledQuantity = 4, Status = OrderStatus.PartiallyFilled, LimitPrice = 1.2346m, ReservedCash = 7.4073m };
+        db.Orders.Add(old);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await engine.CancelOrderAsync(1, old.Id);
+        Equal(47.4073m, await db.Users.Select(u => u.WalletBalance).SingleAsync(), "legacy cancellation returns exact stored reserve");
+        Equal(0m, await db.Orders.Where(o => o.Id == old.Id).Select(o => o.ReservedCash).SingleAsync(), "legacy reserve cleared");
+    }
 
     private sealed class PauseBeforeCommit : DbTransactionInterceptor
     {
@@ -143,6 +172,11 @@ internal static class OrderSettlementTests
             if (scenario == "finalsave") await seed.Database.ExecuteSqlRawAsync("""
                 ALTER TABLE "Trades" ADD CONSTRAINT reject_test_fill CHECK (false)
                 """);
+        }
+        if (scenario == "refund")
+        {
+            await CheckLimitRefund(options);
+            return;
         }
         if (scenario == "overlap")
         {

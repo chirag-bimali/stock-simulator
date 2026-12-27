@@ -39,6 +39,8 @@ public class TradingService
         var side = ParseSide(request.Side);
         var type = ParseType(request.Type);
         var quantity = Input.PositiveWholeNumber(request.Quantity, "Quantity");
+        decimal? limitPrice = type == OrderType.Limit
+            ? Input.PositiveAmount(request.LimitPrice ?? 0m, "Limit price") : null;
 
         var outcome = await _db.InTransactionAsync<(PlaceOrderResult? Result, AppProblem? Rejection)>(async () =>
         {
@@ -47,12 +49,11 @@ public class TradingService
             var oppositeSide = side == OrderSide.Buy ? OrderSide.Sell : OrderSide.Buy;
             var oppositeOrders = _db.Orders.Where(o => o.StockId == request.StockId && o.UserId != userId &&
                 o.Side == oppositeSide && (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled));
-            if (type == OrderType.Limit)
+            if (limitPrice is decimal limit)
             {
-                var limitPrice = Input.PositiveAmount(request.LimitPrice ?? 0m, "Limit price");
                 oppositeOrders = side == OrderSide.Buy
-                    ? oppositeOrders.Where(order => order.LimitPrice <= limitPrice)
-                    : oppositeOrders.Where(order => order.LimitPrice >= limitPrice);
+                    ? oppositeOrders.Where(order => order.LimitPrice <= limit)
+                    : oppositeOrders.Where(order => order.LimitPrice >= limit);
             }
             var walletIds = await oppositeOrders.Select(o => o.UserId).Distinct().ToListAsync();
             foreach (var walletId in walletIds.Append(userId).Distinct().OrderBy(id => id))
@@ -61,7 +62,7 @@ public class TradingService
             (User user, Order order, Stock stock) placement;
             try
             {
-                placement = await PrepareOrderAsync(userId, request, side, type, quantity, strategyParticipantId);
+                placement = await PrepareOrderAsync(userId, request.StockId, side, type, quantity, limitPrice, strategyParticipantId);
                 if (postOnly && (type != OrderType.Limit || await WouldCrossAsync(placement.order)))
                     throw new AppProblem("Post-only quote would immediately trade; no order was placed.", 409);
             }
@@ -86,12 +87,12 @@ public class TradingService
         return opposite.Any(o => PricesCross(incoming, o));
     }
 
-    private async Task<(User, Order, Stock)> PrepareOrderAsync(int userId, PlaceOrderRequest request,
-        OrderSide side, OrderType type, long quantity, int? strategyParticipantId)
+    private async Task<(User, Order, Stock)> PrepareOrderAsync(int userId, int stockId,
+        OrderSide side, OrderType type, long quantity, decimal? limit, int? strategyParticipantId)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppProblem("User not found.", 404);
-        var stock = await _db.Stocks.FirstOrDefaultAsync(s => s.Id == request.StockId && s.IsActive)
+        var stock = await _db.Stocks.FirstOrDefaultAsync(s => s.Id == stockId && s.IsActive)
                     ?? throw new AppProblem("Stock not found.", 404);
         var participant = await _db.StrategyParticipants.FirstOrDefaultAsync(p => p.UserId == userId);
         var isExpansionListing = await _db.ExpansionIpos.AnyAsync(entry => entry.StockId == stock.Id);
@@ -103,16 +104,7 @@ public class TradingService
         if (strategyParticipantId != null && participant?.Id != strategyParticipantId)
             throw new AppProblem("Strategy order owner does not match the investor.", 403);
 
-        var limitPrice = 0m;
-        if (type == OrderType.Limit)
-        {
-            limitPrice = Input.PositiveAmount(request.LimitPrice ?? 0, "Limit price");
-        }
-        else
-        {
-            // A market order is willing to pay the current price; it does not rest in the book.
-            limitPrice = stock.CurrentPrice;
-        }
+        var limitPrice = limit ?? stock.CurrentPrice;
 
         var order = new Order
         {
@@ -237,12 +229,15 @@ public class TradingService
 
         // Release the buyer's reserved cash for the shares bought, then charge the actual price.
         // A market buy never rests: its whole hold is available at the execution price.
-        var buyerReserved = buyOrder.Type == OrderType.Market
-            ? Math.Min(buyOrder.ReservedCash, total) : buyOrder.LimitPrice * quantity;
+        var buyerReserved = buyOrder.ReservedCash;
+        if (buyOrder.Type == OrderType.Market)
+            buyerReserved = Math.Min(buyerReserved, total);
+        else if (quantity < buyOrder.Quantity - buyOrder.FilledQuantity)
+            buyerReserved = Math.Min(buyerReserved, buyOrder.LimitPrice * quantity);
+        // A final limit fill releases the entire remaining hold, even for an old rounded price.
         if (buyer.WalletBalance + buyerReserved < total)
             throw new SettlementProblem("Not enough cash at the execution price.");
         buyOrder.ReservedCash -= buyerReserved;
-        if (buyOrder.ReservedCash < 0) buyOrder.ReservedCash = 0;
         // The reserved cash already left the wallet; return any difference and charge the trade.
         buyer.WalletBalance += buyerReserved - total;
 
@@ -379,10 +374,8 @@ public class TradingService
             if (order.Side == OrderSide.Buy)
             {
                 // Give the reserved cash for the unfilled part back to the buyer.
-                var unfilled = order.Quantity - order.FilledQuantity;
-                var refund = order.LimitPrice * unfilled;
                 var user = await _db.Users.FirstAsync(u => u.Id == userId);
-                user.WalletBalance += refund;
+                user.WalletBalance += order.ReservedCash;
                 order.ReservedCash = 0;
             }
 
