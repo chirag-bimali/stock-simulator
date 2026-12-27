@@ -5,6 +5,16 @@ case "$mode" in initialize-fresh|verify-import) ;; *) echo 'invalid mode' >&2; e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 : "${DB_VOLUME_NAME:?Use a brand-new unique external volume name}" "${COMPOSE_PROJECT_NAME:?Use unique one-off project name}"
 : "${DB_NAME:?}" "${DB_USER:?}" "${DB_PASSWORD:?}" "${WEB_PORT:?}" "${DATABASE_CONNECTION_STRING:?}" "${EXPECTED_DATABASE_ID:?}"
+if [[ "$mode" == initialize-fresh ]]; then
+  # Validate before creating a volume that the fresh-only workflow cannot reuse.
+  export Bootstrap__AdminPassword="${Bootstrap__AdminPassword:?Set a private bootstrap administrator password}"
+  python3 - <<'PY'
+import os
+password = os.environ["Bootstrap__AdminPassword"]
+if not password.strip() or len(password) < 16 or len(password.encode()) > 72:
+    raise SystemExit("Bootstrap__AdminPassword must be at least 16 characters and at most 72 UTF-8 bytes")
+PY
+fi
 python3 - <<'PY'
 import os
 parts = {}

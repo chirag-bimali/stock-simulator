@@ -12,6 +12,12 @@ Copy `ops/compose/.env.example` to the Compose project root's ignored `.env`, re
 
 ## Fresh database (new, empty target)
 
+Set `Bootstrap__AdminPassword` in the private `.env` and export it alongside
+the other provisioning variables before fresh initialization
+(at least 16 characters, at most 72 UTF-8 bytes). Save it in your password manager.
+The only human account seeded is `admin@exchange.test`. The four trading bots
+and their holdings are seeded independently. The serving API does not need the bootstrap secret.
+
 1. Confirm this exact Compose project, intended new volume name, role/database settings, and UUID; check `docker volume inspect "$DB_VOLUME_NAME"` reports absent. Do not use any existing/live volume name.
 2. Set `PROVISION_MODE=initialize-fresh`. Run `ops/compose/provision-db.sh initialize-fresh` from repo root.
 3. The script creates the new external volume, starts only the private PostgreSQL service, and runs the one-shot initializer. It never starts web or serving API. Confirm the command succeeded and record volume identity. A failed provision leaves the new volume in place intentionally; investigate it, do not delete/reuse it silently.
@@ -21,6 +27,27 @@ Copy `ops/compose/.env.example` to the Compose project root's ignored `.env`, re
 This path never connects to or exports from the source database. Operator supplies a readable PostgreSQL custom-format archive obtained through an independently authorized process. Confirm source dump provenance, PostgreSQL major version compatibility (18 target), required roles/ownership expectations, schema/data checks, and recovery authority before proceeding. No archive is checked into this repository.
 
 Set a **different new** volume name and `PROVISION_MODE=verify-import`; run `ops/compose/provision-db.sh verify-import /absolute/path/to/operator.dump`. It mounts archive read-only, rejects a pre-existing target volume and a non-empty DB, verifies archive readability and successful restore, then invokes backend verification. Restore is non-transactional at the whole-database level: on failure stop and investigate the isolated target; do not retry into a non-empty target. No workers or web/serving API should run.
+
+## Existing demo accounts
+
+Production startup refuses to serve if an original demo account still has its
+published password. During the approved upgrade, stop the old API, keep the
+database running, and select the **updated API image** before running this
+one-time command from the Compose project directory in Bash:
+
+```bash
+read -rs -p 'New private admin password: ' Bootstrap__AdminPassword && echo
+export Bootstrap__AdminPassword
+docker compose run --rm --no-deps -e Bootstrap__AdminPassword api --secure-demo-accounts
+unset Bootstrap__AdminPassword
+```
+
+Check the command succeeds before starting the updated API and web. Rotate
+`Jwt__Secret` at this cutover so existing demo sessions cannot continue.
+The command checks the managed database identity, replaces the original demo
+admin password, and randomizes the other unchanged demo passwords. Already
+changed passwords, user IDs, balances, holdings, and bots are preserved.
+Rerunning it does not reset a private admin password.
 
 ## Separate activation decision
 

@@ -16,7 +16,11 @@ A pretend stock exchange for a college project. No real money: every rupee is vi
 | Company | `/company` | Submit an IPO application, edit it while not verified, follow its status |
 | Investor | `/investor` | Trade shares, apply for IPOs, wallet, portfolio, watchlist, leaderboard |
 
-## Demo accounts
+## Local Development demo accounts
+
+These logins are seeded only for an unmanaged API in `Development`. Fresh production
+databases seed the trading bots and one private administrator. For an existing
+deployment, follow [the demo account upgrade](docs/COMPOSE_DEPLOYMENT.md#existing-demo-accounts).
 
 - Admin: `admin@exchange.test` / `admin123`
 - Officer: `officer@exchange.test` / `officer123`

@@ -95,6 +95,11 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+var developmentAccounts = managedSettings is null && app.Environment.IsDevelopment();
+var adminPassword = builder.Configuration["Bootstrap:AdminPassword"];
+var secureDemoAccounts = args.Contains("--secure-demo-accounts");
+if (secureDemoAccounts && (developmentAccounts || managedSettings is { Mode: not ManagedDatabaseMode.Serve }))
+    throw new InvalidOperationException("Run --secure-demo-accounts against the configured production serving database.");
 
 // Legacy mode keeps its original EnsureCreated/payment-upgrade/seed startup behavior.
 // Managed init and import modes are one-shot processes; only serve continues to host HTTP.
@@ -105,7 +110,7 @@ if (managedSettings is null)
     await db.Database.EnsureCreatedAsync();
     await PaymentSchemaUpgrade.EnsureCreatedAsync(db);
     await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db);
-    await DatabaseSeeder.SeedAsync(db);
+    await DatabaseSeeder.SeedAsync(db, developmentAccounts, adminPassword);
 }
 else
 {
@@ -116,7 +121,7 @@ else
     switch (managedSettings.Mode)
     {
         case ManagedDatabaseMode.InitializeFresh:
-            await lifecycle.InitializeFreshAsync();
+            await lifecycle.InitializeFreshAsync(adminPassword);
             return;
         case ManagedDatabaseMode.VerifyImport:
             await lifecycle.VerifyImportAsync();
@@ -127,6 +132,13 @@ else
         default:
             throw new InvalidOperationException("Unsupported managed database mode.");
     }
+}
+
+if (!developmentAccounts)
+{
+    using var scope = app.Services.CreateScope();
+    await DatabaseSeeder.CheckDemoPasswordsAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), secureDemoAccounts, adminPassword);
+    if (secureDemoAccounts) return;
 }
 
 app.UseSwagger();

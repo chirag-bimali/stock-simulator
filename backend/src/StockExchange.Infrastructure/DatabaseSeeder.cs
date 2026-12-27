@@ -7,18 +7,53 @@ namespace StockExchange.Infrastructure;
 /// <summary>Fills the database the first time the app runs so there is something to play with.</summary>
 public static class DatabaseSeeder
 {
-    public static async Task SeedAsync(AppDbContext db)
+    private static readonly (string Name, string Email, string Password, UserRole Role, decimal Balance)[] DemoUsers =
+    [
+        ("System Admin", "admin@exchange.test", "admin123", UserRole.Admin, 0),
+        ("Exchange Officer", "officer@exchange.test", "officer123", UserRole.Officer, 0),
+        ("Himalaya Power Ltd (Company)", "company@exchange.test", "company123", UserRole.Company, 0),
+        ("Aarav Sharma", "investor@exchange.test", "investor123", UserRole.Investor, 100_000m),
+        ("Sita Gurung", "sita@exchange.test", "investor123", UserRole.Investor, 100_000m)
+    ];
+
+    private static string RequireAdminPassword(string? password)
+    {
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 16 || System.Text.Encoding.UTF8.GetByteCount(password) > 72)
+            throw new InvalidOperationException("Set Bootstrap__AdminPassword to a private password of at least 16 characters and at most 72 UTF-8 bytes.");
+        return password;
+    }
+
+    // On an existing exchange, preserve identities, holdings and any passwords already changed.
+    public static async Task CheckDemoPasswordsAsync(AppDbContext db, bool rotate, string? adminPassword)
+    {
+        var emails = DemoUsers.Select(demo => demo.Email).ToArray();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var users = await db.Users.Where(user => emails.Contains(user.Email)).ToListAsync();
+        foreach (var user in users)
+        {
+            var demo = DemoUsers.Single(entry => entry.Email == user.Email);
+            if (!BCrypt.Net.BCrypt.Verify(demo.Password, user.PasswordHash)) continue;
+            if (!rotate)
+                throw new InvalidOperationException("Known demo credentials are still active. Run the --secure-demo-accounts maintenance command before serving.");
+            var replacement = demo.Role == UserRole.Admin && user.Role == UserRole.Admin
+                ? RequireAdminPassword(adminPassword) : Guid.NewGuid().ToString("N");
+            var hash = BCrypt.Net.BCrypt.HashPassword(replacement);
+            await db.Users.Where(row => row.Id == user.Id && row.PasswordHash == user.PasswordHash)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.PasswordHash, hash));
+        }
+        await transaction.CommitAsync();
+    }
+
+    public static async Task SeedAsync(AppDbContext db, bool development, string? adminPassword)
     {
         if (await db.Stocks.AnyAsync()) return;   // already set up
 
-        // ---- Demo accounts, one for each role ----
-        db.Users.AddRange(
-            new User { FullName = "System Admin", Email = "admin@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("admin123"), Role = UserRole.Admin, WalletBalance = 0 },
-            new User { FullName = "Exchange Officer", Email = "officer@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("officer123"), Role = UserRole.Officer, WalletBalance = 0 },
-            new User { FullName = "Himalaya Power Ltd (Company)", Email = "company@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("company123"), Role = UserRole.Company, WalletBalance = 0 },
-            new User { FullName = "Aarav Sharma", Email = "investor@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("investor123"), Role = UserRole.Investor, WalletBalance = 100_000m },
-            new User { FullName = "Sita Gurung", Email = "sita@exchange.test", PasswordHash = BCrypt.Net.BCrypt.HashPassword("investor123"), Role = UserRole.Investor, WalletBalance = 100_000m }
-        );
+        foreach (var demo in DemoUsers.Where(entry => development || entry.Role == UserRole.Admin))
+        {
+            var password = development ? demo.Password : RequireAdminPassword(adminPassword);
+            db.Users.Add(new User { FullName = demo.Name, Email = demo.Email, Role = demo.Role,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(password), WalletBalance = demo.Balance });
+        }
 
         // ---- The bots that keep the market moving ----
         // They are ordinary investor accounts with a big wallet; the bot trader places their orders.

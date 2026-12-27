@@ -39,6 +39,7 @@ echo "PASS: API verify-import mode exits after validation"
 
 "$pg/createdb" -h "$root" -U managed_test managed_program_fresh
 fresh_connection="Host=$root;Username=managed_test;Database=managed_program_fresh;Pooling=false;Timeout=3;Command Timeout=5"
+Bootstrap__AdminPassword=$(openssl rand -hex 32) \
 Logging__LogLevel__Default=Warning \
 STOCK_EXCHANGE_MANAGED_MODE=initialize-fresh \
 STOCK_EXCHANGE_EXPECTED_DATABASE_ID=e51e10f6-e305-4963-87ec-4c44b498a2e3 \
@@ -46,6 +47,13 @@ STOCK_EXCHANGE_EXPECTED_DATABASE_NAME=managed_program_fresh \
 STOCK_EXCHANGE_DATABASE_CONNECTION_STRING="$fresh_connection" \
   "${DOTNET:-dotnet}" "$api_dll"
 echo "PASS: API initialize-fresh mode exits after one-time initialization"
+
+STOCK_EXCHANGE_MANAGED_MODE=serve \
+STOCK_EXCHANGE_EXPECTED_DATABASE_ID=e51e10f6-e305-4963-87ec-4c44b498a2e3 \
+STOCK_EXCHANGE_EXPECTED_DATABASE_NAME=managed_program_fresh \
+STOCK_EXCHANGE_DATABASE_CONNECTION_STRING="$fresh_connection" \
+  timeout 10s "${DOTNET:-dotnet}" "$api_dll" --secure-demo-accounts >"$root/secure-demo.log" 2>&1
+echo "PASS: demo account maintenance exits without serving or replacing private credentials"
 
 if {
   timeout 10s env \
@@ -89,8 +97,10 @@ for _ in $(seq 1 40); do
 done
 if [[ "$ready" != 1 ]]; then cat "$root/api-managed-default.log"; exit 1; fi
 curl -fsS "$base_url/api/health" >/dev/null
+curl -fsS -H 'Content-Type: application/json' --data '{"fullName":"QA Company","email":"qa-company@example.test","password":"local-fixture","role":"Company"}' \
+  "$base_url/api/auth/register" >/dev/null
 "$pg/psql" "host=$root user=managed_test dbname=managed_program_fresh" -v ON_ERROR_STOP=1 \
-  -c 'INSERT INTO "Ipos" ("CompanyUserId", "CompanyName", "Symbol", "Sector", "Description", "ContactEmail", "ContactPhone", "TotalShares", "SharesApplied", "PricePerShare", "Status", "ProposedOpenDate", "OpenDate", "RejectionReason", "SubmittedAt") VALUES (3, $$Managed QA IPO$$, $$QAIPO$$, $$Test$$, $$managed readiness test$$, $$qa@example.test$$, $$000$$, 1000, 0, 10, 1, now() - interval $$2 days$$, now() - interval $$1 day$$, $$$$, now())' >/dev/null
+  -c 'INSERT INTO "Ipos" ("CompanyUserId", "CompanyName", "Symbol", "Sector", "Description", "ContactEmail", "ContactPhone", "TotalShares", "SharesApplied", "PricePerShare", "Status", "ProposedOpenDate", "OpenDate", "RejectionReason", "SubmittedAt") VALUES ((SELECT "Id" FROM "Users" WHERE "Email" = $$qa-company@example.test$$), $$Managed QA IPO$$, $$QAIPO$$, $$Test$$, $$managed readiness test$$, $$qa@example.test$$, $$000$$, 1000, 0, 10, 1, now() - interval $$2 days$$, now() - interval $$1 day$$, $$$$, now())' >/dev/null
 sleep 6
 order_count=$("$pg/psql" "host=$root user=managed_test dbname=managed_program_fresh" -At -c 'SELECT count(*) FROM "Orders"')
 ipo_status=$("$pg/psql" "host=$root user=managed_test dbname=managed_program_fresh" -At -c 'SELECT "Status" FROM "Ipos" WHERE "Symbol" = $$QAIPO$$')
@@ -136,7 +146,7 @@ api_pid=""
 echo "PASS: managed serve starts bot and IPO workers only after explicit opt-in"
 
 "$pg/psql" "host=$root user=managed_test dbname=managed_program_fresh" -v ON_ERROR_STOP=1 \
-  -c 'INSERT INTO "Ipos" ("CompanyUserId", "CompanyName", "Symbol", "Sector", "Description", "ContactEmail", "ContactPhone", "TotalShares", "SharesApplied", "PricePerShare", "Status", "ProposedOpenDate", "OpenDate", "RejectionReason", "SubmittedAt") VALUES (3, $$Legacy QA IPO$$, $$QALEGACY$$, $$Test$$, $$legacy worker test$$, $$qa@example.test$$, $$000$$, 1000, 0, 10, 1, now() - interval $$2 days$$, now() - interval $$1 day$$, $$$$, now())' >/dev/null
+  -c 'INSERT INTO "Ipos" ("CompanyUserId", "CompanyName", "Symbol", "Sector", "Description", "ContactEmail", "ContactPhone", "TotalShares", "SharesApplied", "PricePerShare", "Status", "ProposedOpenDate", "OpenDate", "RejectionReason", "SubmittedAt") VALUES ((SELECT "Id" FROM "Users" WHERE "Email" = $$qa-company@example.test$$), $$Legacy QA IPO$$, $$QALEGACY$$, $$Test$$, $$legacy worker test$$, $$qa@example.test$$, $$000$$, 1000, 0, 10, 1, now() - interval $$2 days$$, now() - interval $$1 day$$, $$$$, now())' >/dev/null
 legacy_baseline_orders=$("$pg/psql" "host=$root user=managed_test dbname=managed_program_fresh" -At -c 'SELECT count(*) FROM "Orders"')
 port=$(pick_port)
 base_url="http://127.0.0.1:$port"
@@ -166,7 +176,7 @@ api_pid=""
 echo "PASS: unmanaged legacy startup keeps bot and IPO workers enabled by default"
 
 "$pg/psql" "host=$root user=managed_test dbname=managed_program_fresh" -v ON_ERROR_STOP=1 \
-  -c 'INSERT INTO "Ipos" ("CompanyUserId", "CompanyName", "Symbol", "Sector", "Description", "ContactEmail", "ContactPhone", "TotalShares", "SharesApplied", "PricePerShare", "Status", "ProposedOpenDate", "OpenDate", "RejectionReason", "SubmittedAt") VALUES (3, $$Legacy Off IPO$$, $$QAOFF$$, $$Test$$, $$legacy disabled worker test$$, $$qa@example.test$$, $$000$$, 1000, 0, 10, 1, now() - interval $$2 days$$, now() - interval $$1 day$$, $$$$, now())' >/dev/null
+  -c 'INSERT INTO "Ipos" ("CompanyUserId", "CompanyName", "Symbol", "Sector", "Description", "ContactEmail", "ContactPhone", "TotalShares", "SharesApplied", "PricePerShare", "Status", "ProposedOpenDate", "OpenDate", "RejectionReason", "SubmittedAt") VALUES ((SELECT "Id" FROM "Users" WHERE "Email" = $$qa-company@example.test$$), $$Legacy Off IPO$$, $$QAOFF$$, $$Test$$, $$legacy disabled worker test$$, $$qa@example.test$$, $$000$$, 1000, 0, 10, 1, now() - interval $$2 days$$, now() - interval $$1 day$$, $$$$, now())' >/dev/null
 legacy_disabled_baseline=$("$pg/psql" "host=$root user=managed_test dbname=managed_program_fresh" -At -c 'SELECT count(*) FROM "Orders"')
 port=$(pick_port)
 base_url="http://127.0.0.1:$port"

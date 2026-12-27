@@ -76,6 +76,7 @@ Open a **first PowerShell terminal** at the repository root. The environment var
 Set-Location .\backend
 $env:ConnectionStrings__Default = 'Host=127.0.0.1;Port=5432;Database=stock_exchange;Username=stockapp;Password=replace-with-your-local-password'
 $env:ASPNETCORE_URLS = 'http://127.0.0.1:5080'
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
 # Local development signing key. Generating a new one invalidates earlier logins.
 $key = New-Object byte[] 32
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
