@@ -60,6 +60,33 @@ public sealed class ReviewRegressionTests(PrivatePostgres postgres) : IClassFixt
     }
 
     [Fact]
+    public async Task B7_FractionalPaisaAveragePreservesTheLossOnSale()
+    {
+        await using var db = new AppDbContext(postgres.Options("average_cost"));
+        await db.Database.EnsureCreatedAsync();
+        db.Users.AddRange(new User { Id = 1, Email = "buyer", WalletBalance = 300 },
+            new User { Id = 2, Email = "seller" });
+        db.Stocks.Add(new Stock { Id = 1, Symbol = "TEST", CurrentPrice = 100, IsActive = true });
+        db.Holdings.Add(new Holding { UserId = 2, StockId = 1, Quantity = 2, AverageBuyPrice = 100 });
+        await db.SaveChangesAsync();
+        var engine = new TradingService(db, new MarketService(db));
+        await engine.PlaceOrderAsync(2, new(1, "Sell", "Limit", 1, 100m));
+        await engine.PlaceOrderAsync(2, new(1, "Sell", "Limit", 1, 100.01m));
+        await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 2, 100.01m));
+        db.ChangeTracker.Clear();
+        Assert.Equal(100.005m, (await db.Holdings.SingleAsync(h => h.UserId == 1)).AverageBuyPrice);
+
+        await engine.PlaceOrderAsync(2, new(1, "Buy", "Limit", 2, 100m));
+        await engine.PlaceOrderAsync(1, new(1, "Sell", "Limit", 2, 100m));
+        var portfolio = new PortfolioService(db);
+        Assert.Equal(-0.01m, (await portfolio.GetPortfolioAsync(1)).RealizedProfitLoss);
+
+        await db.Trades.Where(t => t.SellerId == 1)
+            .ExecuteUpdateAsync(update => update.SetProperty(t => t.SellerAverageBuyPrice, (decimal?)null));
+        Assert.Equal(-0.01m, (await portfolio.GetPortfolioAsync(1)).RealizedProfitLoss);
+    }
+
+    [Fact]
     public async Task S1_PublicOfficerSignupCreatesAnInvestor()
     {
         await using var db = new AppDbContext(postgres.Options("signup"));

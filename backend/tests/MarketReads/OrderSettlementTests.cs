@@ -280,7 +280,7 @@ internal static class OrderSettlementTests
         Equal(scenario == "limit" ? OrderStatus.PartiallyFilled : filled == 0 ? OrderStatus.Cancelled : OrderStatus.Filled, buy.Status, "status");
         Equal(scenario != "limit", buy.ClosedAt != null, "closed timestamp");
         Equal(filled, holdings.Sum(h => h.Quantity), "shares conserved");
-        if (filled > 0) Equal((1, filled, Math.Round(cost / filled, 2)), (holdings.Single().UserId, holdings.Single().Quantity, holdings.Single().AverageBuyPrice), "buyer position");
+        if (filled > 0) Equal((1, filled, Math.Round(cost / filled, 4)), (holdings.Single().UserId, holdings.Single().Quantity, holdings.Single().AverageBuyPrice), "buyer position");
         Equal(true, orders.Skip(1).All(o => o.Status == OrderStatus.Filled), "resting sells filled");
         Equal(cost, users.Skip(1).Sum(u => u.WalletBalance), "seller proceeds");
         Equal(asks.Length * 2, ledger.Count, "ledger rows"); Equal(-cost, ledger.Where(l => l.UserId == 1).Sum(l => l.Amount), "buyer ledger debit");

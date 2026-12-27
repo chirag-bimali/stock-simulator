@@ -79,7 +79,7 @@ For Windows prerequisites and local setup, see the [Windows setup guide](docs/WI
 
 From the repository root, run `dotnet test backend/StockExchange.sln` to check order
 refunds (B1), market-order price limits (B2), portfolio realized and unrealized
-P&L (B6), and public officer signup (S1).
+P&L (B6), four-decimal average purchase costs (B7), and public officer signup (S1).
 Add `--list-tests` to list the cases without running them.
 
 Run as a non-root user on Linux with .NET 8 and PostgreSQL 14+ server tools

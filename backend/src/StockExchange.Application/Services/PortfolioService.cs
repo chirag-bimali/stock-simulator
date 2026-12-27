@@ -83,7 +83,7 @@ public class PortfolioService
                 if (fill.Buy)
                 {
                     average = quantity == 0 ? fill.Price
-                        : Math.Round((quantity * average + fill.TotalValue) / (quantity + fill.Quantity), 2);
+                        : Holding.AverageAfterPurchase(quantity, average, fill.Quantity, fill.TotalValue);
                     quantity += fill.Quantity;
                 }
                 else

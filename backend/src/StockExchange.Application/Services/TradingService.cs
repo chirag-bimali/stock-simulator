@@ -285,9 +285,8 @@ public class TradingService
         }
         else
         {
-            var oldValue = buyerHolding.AverageBuyPrice * buyerHolding.Quantity;
+            buyerHolding.AverageBuyPrice = Holding.AverageAfterPurchase(buyerHolding.Quantity, buyerHolding.AverageBuyPrice, quantity, total);
             buyerHolding.Quantity += quantity;
-            buyerHolding.AverageBuyPrice = Math.Round((oldValue + total) / buyerHolding.Quantity, 2);
         }
 
         var now = BusinessClock.UtcNow;
