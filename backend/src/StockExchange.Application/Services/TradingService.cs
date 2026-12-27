@@ -46,15 +46,15 @@ public class TradingService
         {
             if (strategyParticipantId != null) await _db.LockExpansionStrategyAsync();
             await _db.LockOrderBookAsync(request.StockId);
+            // Read the latest persisted price under the book lock, including for a bot
+            // whose DbContext may already be tracking this stock from earlier in its round.
+            var executionLimit = limitPrice ?? await MarketOrderLimitAsync(request.StockId, side);
             var oppositeSide = side == OrderSide.Buy ? OrderSide.Sell : OrderSide.Buy;
             var oppositeOrders = _db.Orders.Where(o => o.StockId == request.StockId && o.UserId != userId &&
                 o.Side == oppositeSide && (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled));
-            if (limitPrice is decimal limit)
-            {
-                oppositeOrders = side == OrderSide.Buy
-                    ? oppositeOrders.Where(order => order.LimitPrice <= limit)
-                    : oppositeOrders.Where(order => order.LimitPrice >= limit);
-            }
+            oppositeOrders = side == OrderSide.Buy
+                ? oppositeOrders.Where(order => order.LimitPrice <= executionLimit)
+                : oppositeOrders.Where(order => order.LimitPrice >= executionLimit);
             var walletIds = await oppositeOrders.Select(o => o.UserId).Distinct().ToListAsync();
             foreach (var walletId in walletIds.Append(userId).Distinct().OrderBy(id => id))
                 await _db.LockWalletAsync(walletId);
@@ -62,7 +62,7 @@ public class TradingService
             (User user, Order order, Stock stock) placement;
             try
             {
-                placement = await PrepareOrderAsync(userId, request.StockId, side, type, quantity, limitPrice, strategyParticipantId);
+                placement = await PrepareOrderAsync(userId, request.StockId, side, type, quantity, executionLimit, strategyParticipantId);
                 if (postOnly && (type != OrderType.Limit || await WouldCrossAsync(placement.order)))
                     throw new AppProblem("Post-only quote would immediately trade; no order was placed.", 409);
             }
@@ -79,6 +79,18 @@ public class TradingService
         return outcome.Result!;
     }
 
+    private async Task<decimal> MarketOrderLimitAsync(int stockId, OrderSide side)
+    {
+        var quote = await _db.Stocks.Where(stock => stock.Id == stockId && stock.IsActive)
+            .Select(stock => (decimal?)stock.CurrentPrice).SingleOrDefaultAsync()
+            ?? throw new AppProblem("Stock not found.", 404);
+        if (quote <= 0m) throw new AppProblem("A positive market quote is required.");
+        // Round inward to whole paisa: rounding must never widen the 5% band.
+        return side == OrderSide.Buy
+            ? decimal.Floor(quote * 105m) / 100m
+            : decimal.Ceiling(quote * 95m) / 100m;
+    }
+
     private async Task<bool> WouldCrossAsync(Order incoming)
     {
         var opposite = await _db.Orders.Where(o =>
@@ -88,7 +100,7 @@ public class TradingService
     }
 
     private async Task<(User, Order, Stock)> PrepareOrderAsync(int userId, int stockId,
-        OrderSide side, OrderType type, long quantity, decimal? limit, int? strategyParticipantId)
+        OrderSide side, OrderType type, long quantity, decimal limitPrice, int? strategyParticipantId)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppProblem("User not found.", 404);
@@ -103,8 +115,6 @@ public class TradingService
             throw new AppProblem("Expansion participants can trade only their active expansion strategy listings.", 403);
         if (strategyParticipantId != null && participant?.Id != strategyParticipantId)
             throw new AppProblem("Strategy order owner does not match the investor.", 403);
-
-        var limitPrice = limit ?? stock.CurrentPrice;
 
         var order = new Order
         {
@@ -215,7 +225,6 @@ public class TradingService
     /// <summary>True when the two orders accept each other's price.</summary>
     private static bool PricesCross(Order incoming, Order resting)
     {
-        if (incoming.Type == OrderType.Market) return true;
         if (incoming.Side == OrderSide.Buy)
             return incoming.LimitPrice >= resting.LimitPrice;
         return incoming.LimitPrice <= resting.LimitPrice;

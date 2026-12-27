@@ -60,7 +60,10 @@ export function Ticket({stock,currency,cash,shares,ownedShares,ready,busy,draft,
     previousReview.current = review
   }, [review, mobile])
   const {side,type,qty,price} = draft, unit = type === 'Market' ? stock.currentPrice : Number(price), quantity = Number(qty)
-  const max = capacity(side,cash ?? 0,shares ?? 0,unit), error = !ready ? 'Waiting for current account and quote data.' : invalidOrder(quantity,unit,max,type)
+  // Quote prices have four stored decimals. Round the buy cap down to whole paisa.
+  const reservePrice = type === 'Market' && side === 'Buy'
+    ? Math.floor(Math.round(unit * 10_000) * 105 / 10_000) / 100 : unit
+  const max = capacity(side,cash ?? 0,shares ?? 0,reservePrice), error = !ready ? 'Waiting for current account and quote data.' : invalidOrder(quantity,unit,max,type)
   const total = Number.isFinite(quantity*unit) && quantity>0 && unit>0 ? money(quantity*unit,currency) : '—'
   function size(percent:number) { edit({qty:String(Math.floor(max * percent / 100))}) }
   function close() {setReview(false);setSheetOpenedAt(null)}
@@ -68,7 +71,7 @@ export function Ticket({stock,currency,cash,shares,ownedShares,ready,busy,draft,
     <div className="mt-types">{(['Limit','Market'] as const).map(t=><button key={t} aria-pressed={type===t} onClick={()=>edit({type:t})}>{t}</button>)}</div>
     <div className="mt-pair"><small>Shares owned</small><b>{ownedShares==null?'—':`${ownedShares.toLocaleString()} shares`}</b></div>
     <div className="mt-pair"><small>Available {side==='Buy'?'cash':'shares'}</small><b>{side==='Buy' ? cash==null?'—':money(cash,currency) : shares==null?'—':`${shares} shares`}</b></div>
-    {type==='Limit' ? <label>Limit price<div className="mt-input"><input aria-label="Limit price" type="number" step="0.01" min="0.01" value={price} onChange={e=>edit({price:e.target.value})}/><small>{currency}</small></div></label> : <p className="mt-note">Market orders use available depth. Price and fill are not guaranteed; unfilled shares do not rest.</p>}
+    {type==='Limit' ? <label>Limit price<div className="mt-input"><input aria-label="Limit price" type="number" step="0.01" min="0.01" value={price} onChange={e=>edit({price:e.target.value})}/><small>{currency}</small></div></label> : <p className="mt-note">{side==='Buy' ? 'Cash is held for up to 5% above the last price.' : 'Shares will not sell more than 5% below the last price.'} The exchange checks the price when it receives your order. Unfilled shares do not rest.</p>}
     <label htmlFor="mt-quantity">Quantity</label><div className="mt-input"><input id="mt-quantity" aria-label="Quantity" type="number" min="1" step="1" value={qty} onChange={e=>edit({qty:e.target.value})}/><button aria-label="Decrease quantity" onClick={()=>edit({qty:String(Math.max(1,Math.floor(quantity)-1))})}>−</button><button aria-label="Increase quantity" onClick={()=>edit({qty:String(Math.max(1,Math.floor(quantity)+1))})}>+</button></div>
     <input aria-label="Percentage of available capacity" type="range" min="0" max="100" disabled={!ready || !max} value={max?Math.min(100,Math.max(0,quantity/max*100)):0} onChange={e=>size(Number(e.target.value))}/>
     <div className="mt-percent">{[25,50,75,100].map(p=><button disabled={!ready} key={p} onClick={()=>size(p)}>{p}%</button>)}</div>
