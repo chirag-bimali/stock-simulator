@@ -15,3 +15,6 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+
+# Local navigation prototype and screenshots
+/.scratch/nav-preview/
