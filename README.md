@@ -2,6 +2,11 @@
 
 A pretend stock exchange for a college project. No real money: every rupee is virtual.
 
+Companies can offer shares through an IPO. Investors can then buy and sell listed shares
+from one another. A trade happens when a buyer and seller agree on price; until then,
+a limit order waits in the order book. See the [project report](docs/PROJECT_REPORT.md)
+for the database diagram and an example showing where the cash goes when only part of an order fills.
+
 ## What is inside
 
 - **backend/** — .NET 8, clean architecture (Domain, Application, Infrastructure, Api) with PostgreSQL
