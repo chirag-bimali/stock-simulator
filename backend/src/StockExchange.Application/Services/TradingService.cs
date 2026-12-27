@@ -450,11 +450,19 @@ public class TradingService
             t.TradedAt)).ToList();
     }
 
-    private static OrderSide ParseSide(string? text) =>
-        string.Equals(text, "Sell", StringComparison.OrdinalIgnoreCase) ? OrderSide.Sell : OrderSide.Buy;
+    private static OrderSide ParseSide(string? text)
+    {
+        if (string.Equals(text, "Buy", StringComparison.OrdinalIgnoreCase)) return OrderSide.Buy;
+        if (string.Equals(text, "Sell", StringComparison.OrdinalIgnoreCase)) return OrderSide.Sell;
+        throw new AppProblem("Order side must be Buy or Sell.");
+    }
 
-    private static OrderType ParseType(string? text) =>
-        string.Equals(text, "Market", StringComparison.OrdinalIgnoreCase) ? OrderType.Market : OrderType.Limit;
+    private static OrderType ParseType(string? text)
+    {
+        if (string.Equals(text, "Limit", StringComparison.OrdinalIgnoreCase)) return OrderType.Limit;
+        if (string.Equals(text, "Market", StringComparison.OrdinalIgnoreCase)) return OrderType.Market;
+        throw new AppProblem("Order type must be Limit or Market.");
+    }
 
     public static OrderView ToView(Order o, string symbol) =>
         new(o.Id, o.StockId, symbol, o.Side.ToString(), o.Type.ToString(), o.Status.ToString(),

@@ -128,6 +128,19 @@ assert created["user"]["role"] == "Officer"
 post("admin/officers", officer, created["token"], expected=403)
 post("admin/officers", officer, admin["token"], expected=400)
 print("PASS: public signup cannot grant Officer; only an admin can create an officer login")
+
+def investor_get(path):
+    request = Request(sys.argv[1] + "/api/" + path, headers={"Authorization": "Bearer " + public["token"]})
+    with urlopen(request) as response:
+        return json.load(response)
+
+balance = investor_get("auth/me")["walletBalance"]
+for side, kind in [("Hold", "Limit"), ("Buy", "Foo"), ("0", "Market"), ("Buy", "1"), ("", "Limit"), ("Buy", None)]:
+    post("investor/orders", {"stockId": 1, "side": side, "type": kind, "quantity": 1, "limitPrice": 1},
+         public["token"], expected=400)
+assert investor_get("investor/orders") == []
+assert investor_get("auth/me")["walletBalance"] == balance
+print("PASS: invalid order sides and types return 400 without placing orders or holding cash")
 PY
 curl -fsS -H 'Content-Type: application/json' --data '{"fullName":"QA Company","email":"qa-company@example.test","password":"local-fixture","role":"Company"}' \
   "$base_url/api/auth/register" >/dev/null
