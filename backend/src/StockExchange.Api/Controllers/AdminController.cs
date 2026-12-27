@@ -42,6 +42,13 @@ public class AdminController : ControllerBase
         return await _admin.GetUsersAsync();
     }
 
+    [HttpPost("officers")]
+    public async Task<UserView> CreateOfficer(CreateOfficerRequest request, [FromServices] AccountService accounts)
+    {
+        EnsureAdmin();
+        return await accounts.CreateOfficerAsync(request);
+    }
+
     [HttpPost("users/{id:int}/role")]
     public async Task<UserView> ChangeRole(int id, UpdateUserRoleRequest request)
     {

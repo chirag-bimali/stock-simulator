@@ -65,7 +65,6 @@ export default function LoginPage() {
               <label className="label">I am signing up as</label>
               <select className="input" value={role} onChange={(e) => setRole(e.target.value)}>
                 <option value="Investor">Investor</option>
-                <option value="Officer">Exchange officer</option>
                 <option value="Company">Company representative</option>
               </select>
             </div>

@@ -16,6 +16,10 @@ A pretend stock exchange for a college project. No real money: every rupee is vi
 | Company | `/company` | Submit an IPO application, edit it while not verified, follow its status |
 | Investor | `/investor` | Trade shares, apply for IPOs, wallet, portfolio, watchlist, leaderboard |
 
+Public sign-up offers Investor and Company. To create an exchange officer, sign in
+as Admin and open **Users → Create exchange officer**. The officer can then sign in
+with the email and password you set.
+
 ## Local Development demo accounts
 
 These logins are seeded only for an unmanaged API in `Development`. Fresh production

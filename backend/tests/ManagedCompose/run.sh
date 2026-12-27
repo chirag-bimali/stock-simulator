@@ -39,7 +39,8 @@ echo "PASS: API verify-import mode exits after validation"
 
 "$pg/createdb" -h "$root" -U managed_test managed_program_fresh
 fresh_connection="Host=$root;Username=managed_test;Database=managed_program_fresh;Pooling=false;Timeout=3;Command Timeout=5"
-Bootstrap__AdminPassword=$(openssl rand -hex 32) \
+test_admin_password=$(openssl rand -hex 32)
+Bootstrap__AdminPassword="$test_admin_password" \
 Logging__LogLevel__Default=Warning \
 STOCK_EXCHANGE_MANAGED_MODE=initialize-fresh \
 STOCK_EXCHANGE_EXPECTED_DATABASE_ID=e51e10f6-e305-4963-87ec-4c44b498a2e3 \
@@ -97,6 +98,37 @@ for _ in $(seq 1 40); do
 done
 if [[ "$ready" != 1 ]]; then cat "$root/api-managed-default.log"; exit 1; fi
 curl -fsS "$base_url/api/health" >/dev/null
+TEST_ADMIN_PASSWORD="$test_admin_password" python3 - "$base_url" <<'PY'
+import json, os, sys
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+def post(path, body, token=None, expected=200):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = Request(sys.argv[1] + "/api/" + path, data=json.dumps(body).encode(), headers=headers)
+    try:
+        with urlopen(request) as response:
+            assert response.status == expected, path
+            return json.load(response)
+    except HTTPError as error:
+        assert error.code == expected, (path, error.code)
+
+credentials = {"email": "new-officer@example.test", "password": "local-fixture"}
+officer = {**credentials, "fullName": "QA Officer"}
+public = post("auth/register", {**officer, "email": "public@example.test", "role": "Officer"})
+assert public["user"]["role"] == "Investor"
+post("admin/officers", officer, expected=401)
+post("admin/officers", officer, public["token"], expected=403)
+admin = post("auth/login", {"email": "admin@exchange.test", "password": os.environ["TEST_ADMIN_PASSWORD"]})
+assert post("admin/officers", officer, admin["token"])["role"] == "Officer"
+created = post("auth/login", credentials)
+assert created["user"]["role"] == "Officer"
+post("admin/officers", officer, created["token"], expected=403)
+post("admin/officers", officer, admin["token"], expected=400)
+print("PASS: public signup cannot grant Officer; only an admin can create an officer login")
+PY
 curl -fsS -H 'Content-Type: application/json' --data '{"fullName":"QA Company","email":"qa-company@example.test","password":"local-fixture","role":"Company"}' \
   "$base_url/api/auth/register" >/dev/null
 "$pg/psql" "host=$root user=managed_test dbname=managed_program_fresh" -v ON_ERROR_STOP=1 \

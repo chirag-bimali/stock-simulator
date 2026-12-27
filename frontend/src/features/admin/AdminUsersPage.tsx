@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Users as UsersIcon } from 'lucide-react'
 import { api } from '../../shared/api/client'
 import type { User } from '../../shared/api/types'
@@ -14,6 +14,26 @@ export default function AdminUsersPage() {
   const users = useLiveData<User[]>('/admin/users', 8000)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [creating, setCreating] = useState(false)
+
+  async function createOfficer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const fields = new FormData(form)
+    setCreating(true)
+    setError('')
+    setMessage('')
+    try {
+      const officer = await api.post<User>('/admin/officers', Object.fromEntries(fields))
+      form.reset()
+      setMessage(`${officer.fullName} can now sign in as an exchange officer.`)
+      await users.reload()
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not create officer.')
+    } finally {
+      setCreating(false)
+    }
+  }
 
   async function changeRole(userId: number, role: string) {
     setError('')
@@ -33,6 +53,16 @@ export default function AdminUsersPage() {
     <>
       <ErrorNote message={error} />
       <InfoNote message={message} />
+      <Card title="Create exchange officer" icon={UsersIcon}>
+        <form onSubmit={createOfficer} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="label">Full name<input className="input" name="fullName" required /></label>
+            <label className="label">Email<input className="input" type="email" name="email" required /></label>
+            <label className="label">Password<input className="input" type="password" autoComplete="new-password" name="password" minLength={6} required /></label>
+          </div>
+          <button className="btn btn-primary" disabled={creating}>{creating ? 'Creating…' : 'Create officer'}</button>
+        </form>
+      </Card>
       <Card title="All users" icon={UsersIcon}>
         {(users.data ?? []).length === 0 ? <Empty text="No users." /> : (
           <table className="w-full">

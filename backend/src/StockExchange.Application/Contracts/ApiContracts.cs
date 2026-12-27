@@ -5,6 +5,7 @@ namespace StockExchange.Application.Contracts;
 // ---------- Users and login ----------
 
 public record RegisterRequest(string FullName, string Email, string Password, string Role);
+public record CreateOfficerRequest(string FullName, string Email, string Password);
 public record LoginRequest(string Email, string Password);
 
 public record UserView(
