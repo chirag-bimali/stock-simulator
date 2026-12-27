@@ -156,9 +156,17 @@ assert investor_get("investor/orders") == []
 # The first credit fits. Replaying its key is still valid at the ceiling;
 # a new credit of one more rupee cannot fit in numeric(18,4).
 deposit.update(amount=10**14 - 1 - balance, idempotencyKey="near-storage-limit")
+def my_leaderboard_row():
+    return next(row for row in investor_get("investor/leaderboard") if row["userId"] == public["user"]["id"])
+
+before = my_leaderboard_row()
 receipt = post("investor/wallet/deposit", deposit, token)
 assert post("investor/wallet/deposit", deposit, token)["id"] == receipt["id"]
 assert investor_get("auth/me")["walletBalance"] == 10**14 - 1
+after = my_leaderboard_row()
+assert after["totalWealth"] == before["totalWealth"] + deposit["amount"]
+assert after["score"] == before["score"] == balance
+print("PASS: mock deposit increases spendable wealth without changing leaderboard score")
 wallet = investor_get("investor/wallet")
 post("investor/wallet/deposit", {"method": "BankTransfer", "amount": 1}, token, expected=400)
 assert investor_get("investor/wallet") == wallet

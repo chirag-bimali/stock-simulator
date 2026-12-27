@@ -42,24 +42,23 @@ public class PortfolioService
             totalCost == 0 ? 0 : Math.Round(totalPnl / totalCost * 100, 2), views);
     }
 
-    /// <summary>The leaderboard: investors ranked by wallet plus share value.</summary>
+    /// <summary>Rank cash and current share value net of completed mock bank deposits.</summary>
     public async Task<List<LeaderboardRow>> GetLeaderboardAsync()
     {
-        var investors = await _db.Users
-            .Where(u => u.Role == UserRole.Investor && !u.IsBot)
-            .ToListAsync();
-        var holdings = await _db.Holdings.ToListAsync();
-        var stocks = await _db.Stocks.ToListAsync();
-        var prices = stocks.ToDictionary(s => s.Id, s => s.CurrentPrice);
-
-        return investors
-            .Select(u =>
-            {
-                var shares = holdings.Where(h => h.UserId == u.Id).Sum(h => (prices.GetValueOrDefault(h.StockId) * h.Quantity));
-                return new LeaderboardRow(u.Id, u.FullName, u.WalletBalance, shares, u.WalletBalance + shares);
-            })
-            .OrderByDescending(r => r.TotalWealth)
-            .ToList();
+        return await (
+            from user in _db.Users
+            where user.Role == UserRole.Investor && !user.IsBot
+            let shares = (from holding in _db.Holdings
+                          join stock in _db.Stocks on holding.StockId equals stock.Id
+                          where holding.UserId == user.Id
+                          select stock.CurrentPrice * holding.Quantity).Sum()
+            let deposits = _db.Deposits.Where(d => d.UserId == user.Id && d.Method == PaymentMethod.BankTransfer
+                && d.Status == DepositStatus.Completed).Sum(d => d.Amount)
+            let wealth = user.WalletBalance + shares
+            let score = wealth - deposits
+            orderby score descending, user.Id
+            select new LeaderboardRow(user.Id, user.FullName, user.WalletBalance, shares, wealth, score)
+        ).ToListAsync();
     }
 
     /// <summary>A simple equity curve: the user's total worth at the end of each day over the last days.</summary>
@@ -88,5 +87,5 @@ public class PortfolioService
         return output;
     }
 
-    public record LeaderboardRow(int UserId, string FullName, decimal Cash, decimal SharesValue, decimal TotalWealth);
+    public record LeaderboardRow(int UserId, string FullName, decimal Cash, decimal SharesValue, decimal TotalWealth, decimal Score);
 }

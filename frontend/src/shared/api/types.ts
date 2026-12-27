@@ -165,7 +165,7 @@ export interface OrderBook {
 
 export interface PricePoint { price: number; recordedAt: string }
 export interface NewsItem { headline: string; createdAt: string }
-export interface LeaderboardRow { userId: number; fullName: string; cash: number; sharesValue: number; totalWealth: number }
+export interface LeaderboardRow { userId: number; fullName: string; cash: number; sharesValue: number; totalWealth: number; score: number }
 export interface EquityPoint { at: string; value: number }
 
 export interface DashboardStats {
