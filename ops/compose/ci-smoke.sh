@@ -31,6 +31,10 @@ api_image="stock-playground-api:$project"
 web_image="stock-playground-web:$project"
 export COMPOSE_PROJECT_NAME="$project" DB_VOLUME_NAME="$volume" DB_NAME="$dbname" DB_USER="$dbuser" DB_PASSWORD="$password" WEB_PORT="$port" EXPECTED_DATABASE_ID="$dbid" API_IMAGE="$api_image" WEB_IMAGE="$web_image"
 export DATABASE_CONNECTION_STRING="Host=db;Port=5432;Database=$dbname;Username=$dbuser;Password=$password"
+# Generate temporary credentials for this test run.
+Jwt__Secret=$(openssl rand -hex 32)
+Bootstrap__AdminPassword=$(openssl rand -hex 24)
+export Jwt__Secret Bootstrap__AdminPassword
 owned=0
 cleanup() {
   rc=$?
