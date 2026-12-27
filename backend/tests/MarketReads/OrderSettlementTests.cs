@@ -167,7 +167,7 @@ internal static class OrderSettlementTests
             holding.AverageBuyPrice), "sole remaining holding belongs to buyer");
     }
 
-    private static async Task RunCase(string scenario, DbContextOptions<AppDbContext> options)
+    internal static async Task RunCase(string scenario, DbContextOptions<AppDbContext> options)
     {
         // Each case owns a database inside run.sh's disposable socket-only cluster.
         decimal cash = scenario switch { "normalbot" => 0, "bot" => 1000, "overlap" or "refund" or "band" or "limit" or "overdraft" => 40, _ => 50 };

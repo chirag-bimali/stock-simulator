@@ -75,6 +75,16 @@ cd frontend && npm run dev
 
 For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md). For the isolated Compose database provisioning and gated app-only delivery process, see [Compose deployment operations](docs/COMPOSE_DEPLOYMENT.md).
 
+## Backend regression tests
+
+From the repository root, run `dotnet test backend/StockExchange.sln` to check order
+refunds (B1), market-order price limits (B2), and public officer signup (S1).
+Add `--list-tests` to list the cases without running them.
+
+Run as a non-root user on Linux with .NET 8 and PostgreSQL 14+ server tools
+installed (`pg_config` on PATH). The tests start and remove a private PostgreSQL
+cluster using a Unix socket. No running application, Compose stack, or `.env` is needed.
+
 ## Database
 
 PostgreSQL database `stock_exchange`, user `stockapp`, password `stockapp`, on `127.0.0.1:5432`.
