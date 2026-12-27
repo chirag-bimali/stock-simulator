@@ -83,7 +83,10 @@ public record PortfolioView(
     decimal TotalValue,
     decimal TotalProfitLoss,
     decimal TotalProfitLossPercent,
-    List<HoldingView> Holdings);
+    List<HoldingView> Holdings,
+    decimal RealizedProfitLoss,
+    decimal UnrealizedProfitLoss,
+    int SalesWithoutCostBasis);
 
 public record WatchlistItemView(int Id, int StockId, string Symbol, string CompanyName, decimal CurrentPrice, decimal ChangePercent);
 

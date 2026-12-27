@@ -68,6 +68,9 @@ export interface Portfolio {
   totalValue: number
   totalProfitLoss: number
   totalProfitLossPercent: number
+  realizedProfitLoss: number
+  unrealizedProfitLoss: number
+  salesWithoutCostBasis: number
   holdings: Holding[]
 }
 

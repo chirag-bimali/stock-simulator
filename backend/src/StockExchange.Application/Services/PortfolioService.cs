@@ -36,10 +36,67 @@ public class PortfolioService
 
         var totalValue = views.Sum(v => v.CurrentValue);
         var totalCost = views.Sum(v => v.CurrentValue - v.ProfitLoss);
-        var totalPnl = totalValue - totalCost;
+        var unrealized = totalValue - totalCost;
+        var sales = _db.Trades.Where(t => t.SellerId == userId);
+        var realized = await sales.Where(t => t.SellerAverageBuyPrice != null)
+            .SumAsync(t => t.TotalValue - t.Quantity * t.SellerAverageBuyPrice!.Value);
+        var legacyStocks = await sales.Where(t => t.SellerAverageBuyPrice == null)
+            .Select(t => t.StockId).Distinct().ToListAsync();
+        var missing = 0;
+        if (legacyStocks.Count > 0)
+        {
+            var history = await ReconstructLegacySalesAsync(userId, legacyStocks, holdings);
+            realized += history.Profit;
+            missing = history.Missing;
+        }
 
-        return new PortfolioView(totalValue, totalPnl,
-            totalCost == 0 ? 0 : Math.Round(totalPnl / totalCost * 100, 2), views);
+        return new PortfolioView(totalValue, realized + unrealized,
+            totalCost == 0 ? 0 : Math.Round(unrealized / totalCost * 100, 2), views, realized, unrealized, missing);
+    }
+
+    // Older trades did not store their seller's basis. Replay recorded acquisitions
+    // using the matching engine's weighted average; never price an unknown opening position at zero.
+    private async Task<(decimal Profit, int Missing)> ReconstructLegacySalesAsync(int userId, List<int> stockIds, List<Holding> holdings)
+    {
+        var fills = await _db.Trades.Where(t => stockIds.Contains(t.StockId) && (t.BuyerId == userId || t.SellerId == userId))
+            .OrderBy(t => t.Id)
+            .Select(t => new { t.StockId, Buy = t.BuyerId == userId, t.Quantity, t.Price, t.TotalValue, t.SellerAverageBuyPrice })
+            .ToListAsync();
+        var allotments = await (from a in _db.IpoApplications
+                                join ipo in _db.Ipos on a.IpoId equals ipo.Id
+                                join stock in _db.Stocks on ipo.Symbol equals stock.Symbol
+                                where a.UserId == userId && a.SharesAllotted > 0 && stockIds.Contains(stock.Id)
+                                select new { stock.Id, a.SharesAllotted, ipo.PricePerShare }).ToDictionaryAsync(a => a.Id);
+        decimal profit = 0;
+        var missing = 0;
+        foreach (var group in fills.GroupBy(t => t.StockId))
+        {
+            var allotment = allotments.GetValueOrDefault(group.Key);
+            decimal quantity = allotment?.SharesAllotted ?? 0;
+            var average = allotment?.PricePerShare ?? 0m;
+            var sharesNow = holdings.FirstOrDefault(h => h.StockId == group.Key)?.Quantity ?? 0;
+            var complete = quantity + group.Sum(t => t.Buy ? (decimal)t.Quantity : -t.Quantity) == sharesNow;
+            decimal stockProfit = 0;
+            foreach (var fill in group)
+            {
+                if (!complete) break;
+                if (fill.Buy)
+                {
+                    average = quantity == 0 ? fill.Price
+                        : Math.Round((quantity * average + fill.TotalValue) / (quantity + fill.Quantity), 2);
+                    quantity += fill.Quantity;
+                }
+                else
+                {
+                    if (fill.SellerAverageBuyPrice == null) stockProfit += fill.TotalValue - fill.Quantity * average;
+                    quantity -= fill.Quantity;
+                    complete = quantity >= 0;
+                }
+            }
+            if (complete) profit += stockProfit;
+            else missing += group.Count(t => !t.Buy && t.SellerAverageBuyPrice == null);
+        }
+        return (profit, missing);
     }
 
     /// <summary>Rank cash and current share value net of completed mock bank deposits.</summary>

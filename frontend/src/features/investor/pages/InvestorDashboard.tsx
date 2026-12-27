@@ -32,7 +32,7 @@ export default function InvestorDashboard() {
           {
             label: 'Profit / loss',
             value: money(portfolio.data?.totalProfitLoss ?? 0, currency.symbol),
-            hint: `${num(portfolio.data?.totalProfitLossPercent ?? 0)}% on your holdings`,
+            hint: portfolio.data.salesWithoutCostBasis ? 'Excludes sales with unknown purchase cost' : 'Realized and unrealized',
             icon: TrendingUp,
           },
         ]}

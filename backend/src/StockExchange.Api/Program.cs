@@ -110,6 +110,7 @@ if (managedSettings is null)
     await db.Database.EnsureCreatedAsync();
     await PaymentSchemaUpgrade.EnsureCreatedAsync(db);
     await BotExpansionSchemaUpgrade.EnsureCreatedAsync(db);
+    await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Trades" ADD COLUMN IF NOT EXISTS "SellerAverageBuyPrice" numeric(18,4)""");
     await DatabaseSeeder.SeedAsync(db, developmentAccounts, adminPassword);
 }
 else

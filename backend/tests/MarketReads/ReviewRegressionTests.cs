@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using StockExchange.Api.Controllers;
 using StockExchange.Application.Services;
 using StockExchange.Domain.Enums;
+using StockExchange.Domain.Entities;
 using StockExchange.Infrastructure;
 using Xunit;
 
@@ -14,6 +15,49 @@ public sealed class ReviewRegressionTests(PrivatePostgres postgres) : IClassFixt
     [Fact]
     public Task B2_MarketOrdersCannotFillBeyondTheirPriceBand() =>
         OrderSettlementTests.RunCase("band", postgres.Options("band"));
+
+    [Fact]
+    public async Task B6_PortfolioSeparatesCompletedSalesFromOpenHoldings()
+    {
+        await using var db = new AppDbContext(postgres.Options("portfolio"));
+        await db.Database.EnsureCreatedAsync();
+        db.Users.AddRange(new User { Id = 1, Email = "investor", WalletBalance = 1000 },
+            new User { Id = 2, Email = "counterparty", WalletBalance = 2000 });
+        db.Stocks.Add(new Stock { Id = 1, Symbol = "TEST", CurrentPrice = 100, IsActive = true });
+        db.Holdings.Add(new Holding { UserId = 2, StockId = 1, Quantity = 10, AverageBuyPrice = 100 });
+        await db.SaveChangesAsync();
+        var engine = new TradingService(db, new MarketService(db));
+        var portfolios = new PortfolioService(db);
+
+        await engine.PlaceOrderAsync(2, new(1, "Sell", "Limit", 10, 100));
+        await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 10, 100));
+        await engine.PlaceOrderAsync(2, new(1, "Buy", "Limit", 4, 120));
+        await engine.PlaceOrderAsync(1, new(1, "Sell", "Limit", 4, 120));
+        db.ChangeTracker.Clear();
+        var partial = await portfolios.GetPortfolioAsync(1);
+        Assert.Equal(6, Assert.Single(partial.Holdings).Quantity);
+        Assert.Equal(80m, partial.RealizedProfitLoss);
+        Assert.Equal(120m, partial.UnrealizedProfitLoss);
+        Assert.Equal(200m, partial.TotalProfitLoss); // 80 realized plus 120 unrealized
+
+        await engine.PlaceOrderAsync(2, new(1, "Buy", "Limit", 6, 90));
+        await engine.PlaceOrderAsync(1, new(1, "Sell", "Limit", 6, 90));
+        db.ChangeTracker.Clear();
+        var closed = await portfolios.GetPortfolioAsync(1);
+        Assert.Empty(closed.Holdings);
+        Assert.Equal(20m, closed.RealizedProfitLoss);
+        Assert.Equal(0m, closed.UnrealizedProfitLoss);
+        Assert.Equal(20m, closed.TotalProfitLoss); // 80 gained, then 60 lost
+
+        // Existing databases contain fills without snapshots. Replay supported
+        // history, and flag imported opening inventory rather than guessing its cost.
+        await db.Trades.ExecuteUpdateAsync(update => update.SetProperty(t => t.SellerAverageBuyPrice, (decimal?)null));
+        var historical = await portfolios.GetPortfolioAsync(1);
+        Assert.Equal(20m, historical.RealizedProfitLoss);
+        Assert.Equal(0, historical.SalesWithoutCostBasis);
+        var imported = await portfolios.GetPortfolioAsync(2);
+        Assert.Equal(1, imported.SalesWithoutCostBasis);
+    }
 
     [Fact]
     public async Task S1_PublicOfficerSignupCreatesAnInvestor()

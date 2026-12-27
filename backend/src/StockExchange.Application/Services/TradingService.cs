@@ -324,6 +324,7 @@ public class TradingService
             Quantity = quantity,
             Price = price,
             TotalValue = total,
+            SellerAverageBuyPrice = sellerHolding.AverageBuyPrice,
             TradedAt = now
         });
 

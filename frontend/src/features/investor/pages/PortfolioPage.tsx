@@ -1,4 +1,4 @@
-import { ChartLine, Percent, PieChart, TrendingUp, Wallet } from 'lucide-react'
+import { ChartLine, PieChart, TrendingUp, Wallet } from 'lucide-react'
 import type { EquityPoint, Portfolio } from '../../../shared/api/types'
 import { useApp } from '../../../shared/lib/appContext'
 import { useLiveData } from '../../../shared/lib/useLiveData'
@@ -22,10 +22,11 @@ export default function PortfolioPage() {
         columns={3}
         items={[
           { label: 'Shares value', value: money(data?.totalValue ?? 0, currency.symbol), icon: Wallet },
-          { label: 'Profit / loss', value: money(data?.totalProfitLoss ?? 0, currency.symbol), icon: TrendingUp },
-          { label: 'Return', value: `${num(data?.totalProfitLossPercent ?? 0)}%`, icon: Percent },
+          { label: 'Realized P&L', value: money(data.realizedProfitLoss, currency.symbol), hint: 'From shares sold', icon: TrendingUp },
+          { label: 'Unrealized P&L', value: money(data.unrealizedProfitLoss, currency.symbol), hint: `${num(data.totalProfitLossPercent)}% on current holdings`, icon: TrendingUp },
         ]}
       />
+      {data.salesWithoutCostBasis > 0 && <p>Realized P&amp;L excludes {data.salesWithoutCostBasis} historical sale(s) with unknown purchase cost.</p>}
 
       <Card title="Holdings" icon={PieChart}>
         {holdings.length === 0 ? <Empty text="Nothing here yet. Buy shares or apply for an IPO." /> : (

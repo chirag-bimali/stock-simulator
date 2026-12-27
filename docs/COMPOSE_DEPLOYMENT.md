@@ -28,6 +28,23 @@ This path never connects to or exports from the source database. Operator suppli
 
 Set a **different new** volume name and `PROVISION_MODE=verify-import`; run `ops/compose/provision-db.sh verify-import /absolute/path/to/operator.dump`. It mounts archive read-only, rejects a pre-existing target volume and a non-empty DB, verifies archive readability and successful restore, then invokes backend verification. Restore is non-transactional at the whole-database level: on failure stop and investigate the isolated target; do not retry into a non-empty target. No workers or web/serving API should run.
 
+## Schema prerequisite for the portfolio P&L update (B6)
+
+Fresh databases include the nullable sale cost column automatically. For an
+existing managed database, use your approved schema-maintenance window: stop
+the old serving API, verify the selected database and backup, then run the
+following SQL on that database **before** starting the updated API. Managed
+serve validates the schema without modifying it.
+
+```sql
+ALTER TABLE public."Trades"
+  ADD COLUMN IF NOT EXISTS "SellerAverageBuyPrice" numeric(18,4);
+```
+
+Leave historical values null. The portfolio reconstructs past sales from
+recorded purchases and IPO allotments where possible and identifies any
+excluded sales whose cost basis cannot be determined.
+
 ## Existing demo accounts
 
 Production startup refuses to serve if an original demo account still has its
