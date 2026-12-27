@@ -386,7 +386,7 @@ public sealed class SandboxPaymentService
     {
         if (amount <= 0)
             throw new AppProblem("Amount must be greater than zero.");
-        if (amount > long.MaxValue / 100m)
+        if (amount > Input.MaxMoney)
             throw new AppProblem("Provider payment amount is too large.");
         var paisa = amount * 100m;
         if (decimal.Truncate(paisa) != paisa || paisa < 1 || paisa > long.MaxValue)

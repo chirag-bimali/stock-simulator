@@ -39,6 +39,9 @@ public class TradingService
         var side = ParseSide(request.Side);
         var type = ParseType(request.Type);
         var quantity = Input.PositiveWholeNumber(request.Quantity, "Quantity");
+        // Even at the minimum limit price (one paisa), a larger order cannot fit.
+        if (quantity > 9_999_999_999_999_999L)
+            throw new AppProblem("Order quantity exceeds the maximum of 9,999,999,999,999,999 shares.");
         decimal? limitPrice = type == OrderType.Limit
             ? Input.PositiveAmount(request.LimitPrice ?? 0m, "Limit price") : null;
 
@@ -49,6 +52,8 @@ public class TradingService
             // Read the latest persisted price under the book lock, including for a bot
             // whose DbContext may already be tracking this stock from earlier in its round.
             var executionLimit = limitPrice ?? await MarketOrderLimitAsync(request.StockId, side);
+            if (executionLimit > Input.MaxMoney / quantity)
+                throw new AppProblem("Order value exceeds the maximum. Reduce the price or quantity.");
             var oppositeSide = side == OrderSide.Buy ? OrderSide.Sell : OrderSide.Buy;
             var oppositeOrders = _db.Orders.Where(o => o.StockId == request.StockId && o.UserId != userId &&
                 o.Side == oppositeSide && (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled));
@@ -197,7 +202,11 @@ public class TradingService
 
             // The resting order set the price; it is the one that was waiting first.
             var tradePrice = resting.LimitPrice;
+            if (tradePrice > Input.MaxMoney / tradeQuantity)
+                throw new SettlementProblem("Trade value exceeds the maximum. Reduce the quantity.");
             var tradeValue = tradePrice * tradeQuantity;
+            if (order.FilledAmount + tradeValue > Input.MaxMoney || resting.FilledAmount + tradeValue > Input.MaxMoney)
+                throw new SettlementProblem("Total filled order value exceeds the maximum.");
 
             var buyOrder = order.Side == OrderSide.Buy ? order : resting;
             var sellOrder = order.Side == OrderSide.Buy ? resting : order;
@@ -251,6 +260,8 @@ public class TradingService
         buyer.WalletBalance += buyerReserved - total;
 
         // The seller receives the money.
+        if (!await WalletService.CanCreditAsync(_db, seller, total))
+            throw new SettlementProblem("Sale proceeds would exceed the seller's maximum wallet balance.");
         seller.WalletBalance += total;
 
         // Shares move from seller to buyer, and average buy price is recalculated.
@@ -384,6 +395,8 @@ public class TradingService
             {
                 // Give the reserved cash for the unfilled part back to the buyer.
                 var user = await _db.Users.FirstAsync(u => u.Id == userId);
+                if (order.ReservedCash > Input.MaxMoney - user.WalletBalance)
+                    throw new AppProblem("Refund would exceed the maximum wallet balance.");
                 user.WalletBalance += order.ReservedCash;
                 order.ReservedCash = 0;
             }

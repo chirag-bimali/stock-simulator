@@ -47,6 +47,8 @@ public class WalletService
                 }
             }
 
+            if (!await CanCreditAsync(_db, user, amount))
+                throw new AppProblem("Deposit would exceed the maximum wallet balance.");
             user.WalletBalance += amount;
             deposit = new Deposit
             {
@@ -125,6 +127,8 @@ public class WalletService
             var method = attempt.Provider == PaymentProvider.ESewa ? PaymentMethod.ESewaSandbox : PaymentMethod.Khalti;
             var now = BusinessClock.UtcNow;
             var reference = $"{attempt.Provider}-{providerTransactionId}";
+            if (!await CanCreditAsync(_db, user, amount))
+                throw new AppProblem("Deposit would exceed the maximum wallet balance.");
             user.WalletBalance += amount;
             attempt.Status = PaymentAttemptStatus.Completed;
             attempt.ProviderTransactionId = providerTransactionId;
@@ -162,6 +166,18 @@ public class WalletService
         });
 
         return settled!;
+    }
+
+    // Called with the wallet locked. Leave room to return cash already held by the exchange.
+    internal static async Task<bool> CanCreditAsync(IAppDatabase db, User user, decimal amount)
+    {
+        var room = Input.MaxMoney - user.WalletBalance - amount;
+        if (room < 0) return false;
+        var orderHolds = await db.Orders.Where(o => o.UserId == user.Id && o.Side == OrderSide.Buy &&
+            (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled)).SumAsync(o => o.ReservedCash);
+        var ipoHolds = await db.IpoApplications.Where(a => a.UserId == user.Id && a.Status == IpoApplicationStatus.Applied)
+            .SumAsync(a => a.AmountPaid);
+        return orderHolds + ipoHolds <= room;
     }
 
     public async Task<PaymentAttempt?> GetPaymentAttemptAsync(int userId, int paymentAttemptId) =>

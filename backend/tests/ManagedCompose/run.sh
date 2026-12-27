@@ -141,6 +141,28 @@ for side, kind in [("Hold", "Limit"), ("Buy", "Foo"), ("0", "Market"), ("Buy", "
 assert investor_get("investor/orders") == []
 assert investor_get("auth/me")["walletBalance"] == balance
 print("PASS: invalid order sides and types return 400 without placing orders or holding cash")
+
+token = public["token"]
+deposit = {"method": "BankTransfer", "amount": 10**14}
+wallet = investor_get("investor/wallet")
+post("investor/wallet/deposit", deposit, token, expected=400)
+for side in ("Buy", "Sell"):
+    for quantity, price in [(1, 10**14), (2**63 - 1, 1), (10**12, 100)]:
+        post("investor/orders", {"stockId": 1, "side": side, "type": "Limit", "quantity": quantity, "limitPrice": price},
+             token, expected=400)
+assert investor_get("investor/wallet") == wallet
+assert investor_get("investor/orders") == []
+
+# The first credit fits. Replaying its key is still valid at the ceiling;
+# a new credit of one more rupee cannot fit in numeric(18,4).
+deposit.update(amount=10**14 - 1 - balance, idempotencyKey="near-storage-limit")
+receipt = post("investor/wallet/deposit", deposit, token)
+assert post("investor/wallet/deposit", deposit, token)["id"] == receipt["id"]
+assert investor_get("auth/me")["walletBalance"] == 10**14 - 1
+wallet = investor_get("investor/wallet")
+post("investor/wallet/deposit", {"method": "BankTransfer", "amount": 1}, token, expected=400)
+assert investor_get("investor/wallet") == wallet
+print("PASS: oversized amounts, wallet credits and order values return 400 without partial writes")
 PY
 curl -fsS -H 'Content-Type: application/json' --data '{"fullName":"QA Company","email":"qa-company@example.test","password":"local-fixture","role":"Company"}' \
   "$base_url/api/auth/register" >/dev/null

@@ -14,6 +14,9 @@ public class AppProblem : Exception
 /// <summary>Small helpers for turning user input into safe values.</summary>
 public static class Input
 {
+    // PostgreSQL numeric(18,4): fourteen whole digits and four fractional digits.
+    public const decimal MaxMoney = 99_999_999_999_999.9999m;
+
     /// <summary>Trims text and makes sure it is not empty.</summary>
     public static string RequiredText(string? value, string fieldName)
     {
@@ -28,6 +31,8 @@ public static class Input
     {
         if (value <= 0)
             throw new AppProblem($"{fieldName} must be greater than zero.");
+        if (value > MaxMoney)
+            throw new AppProblem($"{fieldName} exceeds the maximum of 99,999,999,999,999.99.");
         if (value != decimal.Round(value, 2))
             throw new AppProblem($"{fieldName} must have at most two decimal places.");
         return value;
