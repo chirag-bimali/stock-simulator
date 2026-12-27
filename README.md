@@ -79,7 +79,8 @@ For Windows prerequisites and local setup, see the [Windows setup guide](docs/WI
 
 From the repository root, run `dotnet test backend/StockExchange.sln` to check order
 refunds (B1), market-order price limits (B2), portfolio realized and unrealized
-P&L (B6), four-decimal average purchase costs (B7), and public officer signup (S1).
+P&L (B6), four-decimal average purchase costs (B7), self-crossing limit orders
+(B8), and public officer signup (S1).
 Add `--list-tests` to list the cases without running them.
 
 Run as a non-root user on Linux with .NET 8 and PostgreSQL 14+ server tools
@@ -96,6 +97,7 @@ Tables and demo data are created automatically the first time the API starts.
 1. A buy and a sell order meet in the order book.
 2. The resting order sets the price; a buy meets the cheapest seller, a sell meets the highest buyer.
 3. Buyers have their cash held while their order waits; cancelling returns it.
+   A new limit order is rejected if its price meets or crosses your own open order on the opposite side of the same stock. Your earlier order stays in the book.
 4. A market buy can pay up to 5% above the last price when placed; a market sell can accept up to 5% below it. The exchange reserves cash at the buy ceiling, fills any eligible shares, and releases unused cash immediately. The guard applies to bots and people. Limit orders keep the price their owner sets.
 
 For the separate opt-in Python investor fleet, its offline checks and disposable rehearsal requirements, see [Python investors](market_bots/README.md). It does not replace the built-in bots.

@@ -55,12 +55,14 @@ public class TradingService
             if (executionLimit > Input.MaxMoney / quantity)
                 throw new AppProblem("Order value exceeds the maximum. Reduce the price or quantity.");
             var oppositeSide = side == OrderSide.Buy ? OrderSide.Sell : OrderSide.Buy;
-            var oppositeOrders = _db.Orders.Where(o => o.StockId == request.StockId && o.UserId != userId &&
+            var oppositeOrders = _db.Orders.Where(o => o.StockId == request.StockId &&
                 o.Side == oppositeSide && (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled));
             oppositeOrders = side == OrderSide.Buy
                 ? oppositeOrders.Where(order => order.LimitPrice <= executionLimit)
                 : oppositeOrders.Where(order => order.LimitPrice >= executionLimit);
             var walletIds = await oppositeOrders.Select(o => o.UserId).Distinct().ToListAsync();
+            if (type == OrderType.Limit && walletIds.Contains(userId))
+                return (null, new AppProblem("This limit order crosses your own open order. Change the price or cancel the existing order first.", 409));
             foreach (var walletId in walletIds.Append(userId).Distinct().OrderBy(id => id))
                 await _db.LockWalletAsync(walletId);
 

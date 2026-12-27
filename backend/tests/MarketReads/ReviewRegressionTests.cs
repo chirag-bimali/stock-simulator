@@ -87,6 +87,38 @@ public sealed class ReviewRegressionTests(PrivatePostgres postgres) : IClassFixt
     }
 
     [Fact]
+    public async Task B8_CrossingOwnLimitOrderIsRejectedWithoutReplacingIt()
+    {
+        await using var db = new AppDbContext(postgres.Options("self_cross"));
+        await db.Database.EnsureCreatedAsync();
+        db.Users.AddRange(new User { Id = 1, Email = "maker", WalletBalance = 500 },
+            new User { Id = 2, Email = "buyer", WalletBalance = 100 });
+        db.Stocks.Add(new Stock { Id = 1, Symbol = "TEST", CurrentPrice = 100, IsActive = true });
+        db.Holdings.Add(new Holding { UserId = 1, StockId = 1, Quantity = 3, AverageBuyPrice = 100 });
+        await db.SaveChangesAsync();
+        var engine = new TradingService(db, new MarketService(db));
+        var ask = await engine.PlaceOrderAsync(1, new(1, "Sell", "Limit", 3, 100));
+        await engine.PlaceOrderAsync(2, new(1, "Buy", "Limit", 1, 100));
+        var bid = await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 1, 99));
+
+        var crossAsk = await Assert.ThrowsAsync<StockExchange.Application.AppProblem>(() =>
+            engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 1, 101)));
+        var touchBid = await Assert.ThrowsAsync<StockExchange.Application.AppProblem>(() =>
+            engine.PlaceOrderAsync(1, new(1, "Sell", "Limit", 1, 99)));
+        Assert.Equal(409, crossAsk.StatusCode);
+        Assert.Equal(409, touchBid.StatusCode);
+        db.ChangeTracker.Clear();
+        Assert.Equal(3, await db.Orders.CountAsync());
+        Assert.Equal(1, await db.Trades.CountAsync());
+        Assert.Equal(501m, await db.Users.Where(u => u.Id == 1).Select(u => u.WalletBalance).SingleAsync());
+        Assert.Equal(OrderStatus.PartiallyFilled, (await db.Orders.FindAsync(ask.Order.Id))!.Status);
+        Assert.Equal(99m, (await db.Orders.FindAsync(bid.Order.Id))!.ReservedCash);
+
+        await engine.CancelOrderAsync(1, ask.Order.Id);
+        Assert.Equal("Open", (await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 1, 101))).Order.Status);
+    }
+
+    [Fact]
     public async Task S1_PublicOfficerSignupCreatesAnInvestor()
     {
         await using var db = new AppDbContext(postgres.Options("signup"));
