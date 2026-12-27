@@ -18,6 +18,16 @@ trap cleanup EXIT
 "${DOTNET:-dotnet}" bin/Debug/net8.0/ManagedCompose.dll "$root"
 
 api_dll="$PWD/bin/Debug/net8.0/StockExchange.Api.dll"
+for invalid_key in '' short; do
+  if Jwt__Secret="$invalid_key" "${DOTNET:-dotnet}" "$api_dll" >"$root/jwt-startup.log" 2>&1; then
+    echo "API unexpectedly started without a valid signing key" >&2
+    exit 1
+  fi
+  grep -Fq 'Set Jwt__Secret' "$root/jwt-startup.log"
+done
+echo "PASS: API rejects empty and undersized signing keys before database access"
+Jwt__Secret=$(openssl rand -hex 32)
+export Jwt__Secret
 import_connection="Host=$root;Username=managed_test;Database=managed_import;Pooling=false;Timeout=3;Command Timeout=5"
 Logging__LogLevel__Default=Warning \
 STOCK_EXCHANGE_MANAGED_MODE=verify-import \

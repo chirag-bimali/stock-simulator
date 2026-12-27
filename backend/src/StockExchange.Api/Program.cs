@@ -19,7 +19,9 @@ builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connect
 builder.Services.AddScoped<StockExchange.Application.IAppDatabase>(sp => sp.GetRequiredService<AppDbContext>());
 
 // ---------- Login tokens ----------
-var jwtSecret = builder.Configuration["Jwt:Secret"] ?? "this-is-a-demo-secret-key-change-me-please-12345";
+var jwtSecret = builder.Configuration["Jwt:Secret"];
+if (string.IsNullOrWhiteSpace(jwtSecret) || Encoding.UTF8.GetByteCount(jwtSecret) < 32)
+    throw new InvalidOperationException("Set Jwt__Secret to a private signing key of at least 32 bytes.");
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "stock-exchange";
 builder.Services.AddSingleton<StockExchange.Application.ITokenService>(new TokenService(jwtSecret, jwtIssuer));
 

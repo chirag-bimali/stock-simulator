@@ -52,6 +52,11 @@ Both servers are already running on the `mystic` server:
 
 To start them again from the project folder:
 
+The API requires a private login signing key. For direct development runs, set
+`Jwt__Secret` in your shell (for example, `export Jwt__Secret="$(openssl rand -hex 32)"`
+in Bash). For Compose, store the generated value once in the project’s ignored
+`.env` as `Jwt__Secret`. Keep it across restarts; replacing it signs everyone out.
+
 ```bash
 # backend
 cd backend && /home/ubuntu/.dotnet/dotnet run --project src/StockExchange.Api
