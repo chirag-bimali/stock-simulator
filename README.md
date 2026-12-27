@@ -53,27 +53,42 @@ API: `/api/company/applications` (submit, list, edit), `/api/officer/ipos/{id}/a
 
 ## Running it
 
-Both servers are already running on the `mystic` server:
+**Windows:** Follow the [Windows setup guide](docs/WINDOWS_SETUP.md) for installation and PowerShell commands. For an existing Docker deployment, use the [Compose deployment guide](docs/COMPOSE_DEPLOYMENT.md).
 
-- API: `http://127.0.0.1:5080` (Swagger at `/swagger`)
-- Web app: `http://127.0.0.1:5173`
+**Local development with Bash:** Install the .NET 8 SDK, Node.js 22.12+ with npm, OpenSSL, and PostgreSQL 14+ with its command-line tools. Start PostgreSQL on `127.0.0.1:5432`. Run the following from the repository root.
 
-To start them again from the project folder:
-
-The API requires a private login signing key. For direct development runs, set
-`Jwt__Secret` in your shell (for example, `export Jwt__Secret="$(openssl rand -hex 32)"`
-in Bash). For Compose, store the generated value once in the project’s ignored
-`.env` as `Jwt__Secret`. Keep it across restarts; replacing it signs everyone out.
+**1. Create a fresh local database (once).** As a PostgreSQL administrator, create a login and a database it owns. On Linux installations with a `postgres` system user:
 
 ```bash
-# backend
-cd backend && /home/ubuntu/.dotnet/dotnet run --project src/StockExchange.Api
-
-# frontend
-cd frontend && npm run dev
+sudo -u postgres createuser --pwprompt stockapp
+sudo -u postgres createdb --owner=stockapp stock_exchange
 ```
 
-For Windows prerequisites and local setup, see the [Windows setup guide](docs/WINDOWS_SETUP.md). For the isolated Compose database provisioning and gated app-only delivery process, see [Compose deployment operations](docs/COMPOSE_DEPLOYMENT.md).
+Choose a local password using letters and numbers for the connection string below. Use a separate database for development; don't point these steps at your deployed exchange.
+
+**2. Start the API** in the first terminal. Enter the password you just chose when prompted:
+
+```bash
+read -rsp 'Local stockapp password: ' db_password; echo
+export ConnectionStrings__Default="Host=127.0.0.1;Port=5432;Database=stock_exchange;Username=stockapp;Password=$db_password"
+unset db_password
+export Jwt__Secret="${Jwt__Secret:-$(openssl rand -hex 32)}"
+export ASPNETCORE_ENVIRONMENT=Development
+export ASPNETCORE_URLS=http://127.0.0.1:5080
+dotnet run --project backend/src/StockExchange.Api --no-launch-profile
+```
+
+The API creates the tables and demo data on first startup. Open <http://127.0.0.1:5080/swagger> to check it. Reuse the same private signing key across restarts to keep existing logins valid.
+
+**3. Start the web app** in a second terminal at the repository root:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open <http://127.0.0.1:5173>. Vite sends `/api` requests to `127.0.0.1:5080`, so keep the API running on that port. To stop, press Ctrl+C in each terminal; the database keeps your data.
 
 ## Backend regression tests
 
@@ -86,11 +101,6 @@ Add `--list-tests` to list the cases without running them.
 Run as a non-root user on Linux with .NET 8 and PostgreSQL 14+ server tools
 installed (`pg_config` on PATH). The tests start and remove a private PostgreSQL
 cluster using a Unix socket. No running application, Compose stack, or `.env` is needed.
-
-## Database
-
-PostgreSQL database `stock_exchange`, user `stockapp`, password `stockapp`, on `127.0.0.1:5432`.
-Tables and demo data are created automatically the first time the API starts.
 
 ## How trading works
 
