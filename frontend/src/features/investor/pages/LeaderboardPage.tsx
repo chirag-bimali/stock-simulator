@@ -14,7 +14,7 @@ export default function LeaderboardPage() {
 
   return (
     <Card title="Investor leaderboard" icon={Trophy}>
-      <p className="mb-3 text-sm text-gray-600">Cash includes money held for open buy orders and pending IPO applications. Score is cash plus the current value of shares, minus completed deposits (including sandbox payments).</p>
+      <p className="mb-3 text-sm text-gray-600">Score is cash plus the current value of shares, minus completed mock bank deposits.</p>
       {rows.length === 0 ? <Empty text="No investors yet." /> : (
         <table className="w-full">
           <thead>

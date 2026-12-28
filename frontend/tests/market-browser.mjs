@@ -81,7 +81,7 @@ async function scenario(mobile) {
     await click('Review sell order →', ticket);check(window.writes.length===0,'review submitted')
     await click('Back to ticket', ticket);check(window.writes.length===0,'back submitted')
     await click('Review sell order →', ticket);const confirm=await wait(()=>button('Confirm sell order', ticket));confirm.click();confirm.click()
-    await wait(()=>document.body.textContent.includes('2 of 7 filled. 5 cancelled: no more eligible buyers within the 5% price limit.'))
+    await wait(()=>document.body.textContent.includes('2 of 7 filled. 5 unfilled (not resting).'))
     check(window.writes.length===1 && window.writes[0].type==='Market' && window.writes[0].quantity===7,'duplicate/wrong submit')
     const cachedCash=()=>JSON.parse(localStorage.getItem('stock_playground_user'))?.walletBalance
     const displayedCash=()=>document.querySelector('.mt-wallet b')?.textContent
@@ -134,11 +134,7 @@ function fixtures() {
       const snapshot=Response.json({...user,fullName:window.cancels===1?'Older Snapshot':user.fullName})
       return new Promise(resolve=>window.pendingUsers.push(()=>resolve(snapshot)))
     }
-    if(options.method==='POST' && path==='/investor/orders'){
-      const submitted=JSON.parse(options.body);window.writes.push(submitted);user.walletBalance+=10
-      if(window.writes.length===2)return Response.json({message:'Matching failed'}, {status:400})
-      data={order:{...order,...submitted,id:2,status:'Cancelled'},message:'2 of 7 filled. 5 cancelled: no more eligible buyers within the 5% price limit.'}
-    }
+    if(options.method==='POST' && path==='/investor/orders'){const submitted=JSON.parse(options.body);window.writes.push(submitted);user.walletBalance+=10;if(window.writes.length===2)return Response.json({message:'Matching failed'}, {status:400});data={order:{...order,...submitted,id:2}}}
     else data={'/market/stocks':[stock,{...stock,id:2,symbol:'ALT',companyName:'Other Fixture'}],'/investor/orders/open':[order],'/investor/orders':[order],'/investor/trades':[], '/auth/me':user,'/market/settings':{code:'NPR',symbol:'Rs.'},'/investor/wallet':{balance:1000},'/investor/portfolio':{holdings:[{stockId:1,quantity:10,symbol:'TEST',averageBuyPrice:9,currentPrice:10,currentValue:100}]},'/market/stocks/1/orderbook':{stockId:1,symbol:'TEST',currentPrice:10,buys:[{price:9,quantity:5}],sells:[{price:11,quantity:4}]},'/market/stocks/1/candles':[],'/market/news':[]}[path]
     return Response.json(data??null,{status:data==null?404:200})
   }

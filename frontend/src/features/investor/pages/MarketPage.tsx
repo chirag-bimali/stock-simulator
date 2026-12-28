@@ -60,13 +60,8 @@ export default function MarketPage() {
     lock.current = true; setBusy(true);setMessage(intent?'Submitting order…':'Cancelling order…')
     try {
       const options = {method:'POST', body:intent, signal:AbortSignal.timeout(20000)}
-      if (intent) {
-        const { order, message } = await request<{order:Order; message:string}>(path,options)
-        setMessage(order.type === 'Market' && order.status === 'Cancelled'
-          ? `#${order.id} ${order.symbol} · ${message}` : outcome(order))
-      } else {
-        setMessage(outcome(await request<Order>(path,options)))
-      }
+      const order = intent ? (await request<{order:Order}>(path,options)).order : await request<Order>(path,options)
+      setMessage(outcome(order))
     } catch {
       // Even a 400 can follow a persisted order. Never replay a mutation.
       setMessage('Outcome unknown. Check Open Orders, Order History and Trade History before taking further action. No automatic retry.')

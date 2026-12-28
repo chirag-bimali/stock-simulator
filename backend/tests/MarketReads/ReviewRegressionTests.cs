@@ -17,56 +17,6 @@ public sealed class ReviewRegressionTests(PrivatePostgres postgres) : IClassFixt
         OrderSettlementTests.RunCase("band", postgres.Options("band"));
 
     [Fact]
-    public async Task LeaderboardCountsOrderAndIpoHoldsUntilReleased()
-    {
-        await using var db = new AppDbContext(postgres.Options("leaderboard_holds"));
-        await db.Database.EnsureCreatedAsync();
-        db.Users.AddRange(new User { Id = 1, Email = "buyer", Role = UserRole.Investor, WalletBalance = 1000 },
-            new User { Id = 2, Email = "seller", Role = UserRole.Investor });
-        db.Stocks.Add(new Stock { Id = 1, Symbol = "TEST", CurrentPrice = 100, IsActive = true });
-        db.Holdings.Add(new Holding { UserId = 2, StockId = 1, Quantity = 1, AverageBuyPrice = 100 });
-        db.Ipos.Add(new Ipo { Id = 1, CompanyUserId = 2, Symbol = "NEW", Status = IpoStatus.Open, PricePerShare = 50, TotalShares = 10 });
-        await db.SaveChangesAsync();
-
-        var engine = new TradingService(db, new MarketService(db));
-        var ipos = new IpoService(db);
-        var portfolio = new PortfolioService(db);
-        async Task CheckBuyer(decimal expectedCash, decimal expectedShares)
-        {
-            var buyer = (await portfolio.GetLeaderboardAsync()).Single(row => row.UserId == 1);
-            Assert.Equal((expectedCash, expectedShares, 1000m, 1000m),
-                (buyer.Cash, buyer.SharesValue, buyer.TotalWealth, buyer.Score));
-        }
-
-        var bid = await engine.PlaceOrderAsync(1, new(1, "Buy", "Limit", 4, 100));
-        await CheckBuyer(1000, 0);
-        await ipos.ApplyAsync(1, new(1, 2));
-        await CheckBuyer(1000, 0);
-        await engine.PlaceOrderAsync(2, new(1, "Sell", "Limit", 1, 100));
-        await CheckBuyer(900, 100);
-        await engine.CancelOrderAsync(1, bid.Order.Id);
-        await ipos.CloseAsync(1);
-        await CheckBuyer(900, 100);
-    }
-
-    [Fact]
-    public async Task LeaderboardSubtractsOnlyCompletedFundingAcrossPaymentMethods()
-    {
-        await using var db = new AppDbContext(postgres.Options("leaderboard_deposits"));
-        await db.Database.EnsureCreatedAsync();
-        db.Users.Add(new User { Id = 1, Email = "buyer", Role = UserRole.Investor, WalletBalance = 1400 });
-        foreach (var method in new[] { PaymentMethod.BankTransfer, PaymentMethod.ESewa, PaymentMethod.ESewaSandbox, PaymentMethod.Khalti })
-            db.Deposits.Add(new Deposit { UserId = 1, Method = method, Amount = 100, Status = DepositStatus.Completed });
-        db.Deposits.Add(new Deposit { UserId = 1, Method = PaymentMethod.Khalti, Amount = 200, Status = DepositStatus.Pending });
-        db.Deposits.Add(new Deposit { UserId = 1, Method = PaymentMethod.ESewaSandbox, Amount = 300, Status = DepositStatus.Failed });
-        await db.SaveChangesAsync();
-
-        var row = Assert.Single(await new PortfolioService(db).GetLeaderboardAsync());
-        Assert.Equal(1400m, row.TotalWealth);
-        Assert.Equal(1000m, row.Score);
-    }
-
-    [Fact]
     public async Task B6_PortfolioSeparatesCompletedSalesFromOpenHoldings()
     {
         await using var db = new AppDbContext(postgres.Options("portfolio"));

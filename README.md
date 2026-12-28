@@ -11,9 +11,6 @@ for the database diagram and an example showing where the cash goes when only pa
 
 - **backend/** — .NET 8, clean architecture (Domain, Application, Infrastructure, Api) with PostgreSQL
 - **frontend/** — React + TypeScript, TanStack Router, feature-sliced folders, Tailwind CSS
-- **market_bots/** — optional [Python trading bots](market_bots/README.md)
-
-`.scratch/` is the project’s issue tracker for specs and tickets; `.agents/skills/` contains shared developer tools.
 
 ## Four roles
 

@@ -51,8 +51,6 @@ internal static class OrderSettlementTests
         var buy = await engine.PlaceOrderAsync(1, new(1, "Buy", "Market", 2, null));
         Equal(1L, buy.Order.FilledQuantity, "buy fills at the ceiling but not a paisa above");
         Equal(10.50m, buy.Order.FilledAmount, "only the eligible ask executes");
-        Equal("Cancelled", buy.Order.Status, "unfilled market buy remainder is cancelled");
-        Equal("1 of 2 filled. 1 cancelled: no more eligible sellers within the 5% price limit.", buy.Message, "partial buy explanation");
         await engine.CancelOrderAsync(2, highAsk.Order.Id);
 
         // Last trade was 10.50; 95% is 9.975, so the floor is 9.98.
@@ -61,8 +59,6 @@ internal static class OrderSettlementTests
         var sell = await engine.PlaceOrderAsync(2, new(1, "Sell", "Market", 2, null));
         Equal(1L, sell.Order.FilledQuantity, "sell fills at the floor but not a paisa below");
         Equal(9.98m, sell.Order.FilledAmount, "only the eligible bid executes");
-        Equal("Cancelled", sell.Order.Status, "unfilled market sell remainder is cancelled");
-        Equal("1 of 2 filled. 1 cancelled: no more eligible buyers within the 5% price limit.", sell.Message, "partial sell explanation");
         await engine.CancelOrderAsync(1, lowBid.Order.Id);
         Equal(40m - 10.50m - 9.98m, await db.Users.Where(u => u.Id == 1).Select(u => u.WalletBalance).SingleAsync(),
             "only actual fills are charged");
@@ -281,7 +277,7 @@ internal static class OrderSettlementTests
         Equal(cash - cost - hold, users[0].WalletBalance, "buyer wallet");
         Equal(hold, buy.ReservedCash, "remaining reserve");
         Equal(filled, buy.FilledQuantity, "filled shares"); Equal(cost, buy.FilledAmount, "filled value");
-        Equal(scenario == "limit" ? OrderStatus.PartiallyFilled : filled == buy.Quantity ? OrderStatus.Filled : OrderStatus.Cancelled, buy.Status, "status");
+        Equal(scenario == "limit" ? OrderStatus.PartiallyFilled : filled == 0 ? OrderStatus.Cancelled : OrderStatus.Filled, buy.Status, "status");
         Equal(scenario != "limit", buy.ClosedAt != null, "closed timestamp");
         Equal(filled, holdings.Sum(h => h.Quantity), "shares conserved");
         if (filled > 0) Equal((1, filled, Math.Round(cost / filled, 4)), (holdings.Single().UserId, holdings.Single().Quantity, holdings.Single().AverageBuyPrice), "buyer position");
