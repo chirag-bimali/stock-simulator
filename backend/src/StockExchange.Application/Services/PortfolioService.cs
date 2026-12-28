@@ -99,7 +99,7 @@ public class PortfolioService
         return (profit, missing);
     }
 
-    /// <summary>Rank cash and current share value net of completed mock bank deposits.</summary>
+    /// <summary>Rank spendable and reserved cash plus share value, net of completed deposits.</summary>
     public async Task<List<LeaderboardRow>> GetLeaderboardAsync()
     {
         return await (
@@ -109,12 +109,17 @@ public class PortfolioService
                           join stock in _db.Stocks on holding.StockId equals stock.Id
                           where holding.UserId == user.Id
                           select stock.CurrentPrice * holding.Quantity).Sum()
-            let deposits = _db.Deposits.Where(d => d.UserId == user.Id && d.Method == PaymentMethod.BankTransfer
+            let orderHolds = _db.Orders.Where(o => o.UserId == user.Id && o.Side == OrderSide.Buy
+                && (o.Status == OrderStatus.Open || o.Status == OrderStatus.PartiallyFilled)).Sum(o => o.ReservedCash)
+            let ipoHolds = _db.IpoApplications.Where(a => a.UserId == user.Id
+                && a.Status == IpoApplicationStatus.Applied).Sum(a => a.AmountPaid)
+            let deposits = _db.Deposits.Where(d => d.UserId == user.Id
                 && d.Status == DepositStatus.Completed).Sum(d => d.Amount)
-            let wealth = user.WalletBalance + shares
+            let cash = user.WalletBalance + orderHolds + ipoHolds
+            let wealth = cash + shares
             let score = wealth - deposits
             orderby score descending, user.Id
-            select new LeaderboardRow(user.Id, user.FullName, user.WalletBalance, shares, wealth, score)
+            select new LeaderboardRow(user.Id, user.FullName, cash, shares, wealth, score)
         ).ToListAsync();
     }
 

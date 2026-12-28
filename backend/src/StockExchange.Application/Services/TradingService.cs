@@ -160,15 +160,21 @@ public class TradingService
         {
             user.WalletBalance += order.ReservedCash;
             order.ReservedCash = 0;
-            order.Status = order.FilledQuantity > 0 ? OrderStatus.Filled : OrderStatus.Cancelled;
+            order.Status = order.FilledQuantity == order.Quantity ? OrderStatus.Filled : OrderStatus.Cancelled;
             order.ClosedAt = BusinessClock.UtcNow;
         }
 
         await _db.SaveChangesAsync();
 
-        var message = trades.Count > 0
-            ? $"Order placed. {trades.Sum(t => t.Quantity)} share(s) traded right away."
-            : order.Status == OrderStatus.Cancelled ? "No shares traded. Market order cancelled."
+        string message;
+        if (order.Status == OrderStatus.Cancelled)
+        {
+            var counterparties = order.Side == OrderSide.Buy ? "sellers" : "buyers";
+            message = $"{order.FilledQuantity} of {order.Quantity} filled. {order.Quantity - order.FilledQuantity} cancelled: " +
+                $"no more eligible {counterparties} within the 5% price limit.";
+        }
+        else message = trades.Count > 0
+            ? $"Order placed. {order.FilledQuantity} share(s) traded right away."
             : "Order placed and waiting in the order book.";
 
         return new PlaceOrderResult(message, trades, ToView(order, stock.Symbol));
@@ -480,6 +486,9 @@ public class TradingService
     }
 
     public static OrderView ToView(Order o, string symbol) =>
-        new(o.Id, o.StockId, symbol, o.Side.ToString(), o.Type.ToString(), o.Status.ToString(),
+        // Older partially executed market orders were stored as Filled.
+        new(o.Id, o.StockId, symbol, o.Side.ToString(), o.Type.ToString(),
+            o.Type == OrderType.Market && o.Status == OrderStatus.Filled && o.FilledQuantity < o.Quantity
+                ? nameof(OrderStatus.Cancelled) : o.Status.ToString(),
             o.Quantity, o.FilledQuantity, o.LimitPrice, o.FilledAmount, o.CreatedAt);
 }
